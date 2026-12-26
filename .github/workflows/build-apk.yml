@@ -25,6 +25,11 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Verify fixed debug keystore
+        run: |
+          test -f app/debug.keystore
+          keytool -list -v -keystore app/debug.keystore -storepass android | grep -E "Alias name|SHA256"
+
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 

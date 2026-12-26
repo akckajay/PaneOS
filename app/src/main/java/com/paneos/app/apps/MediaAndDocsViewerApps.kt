@@ -57,7 +57,8 @@ import java.util.zip.ZipInputStream
 
 /** In-window video/audio player using Android's built-in VideoView + MediaController (no extra library). */
 class MediaViewerApp(
-    private val mediaUriProvider: () -> Uri?
+    private val mediaUriProvider: () -> Uri?,
+    private val onPickMedia: () -> Unit = {}
 ) : PaneApp {
     override val id = "media_viewer"
     override val title = "Media Player"
@@ -69,12 +70,31 @@ class MediaViewerApp(
         val uri = mediaUriProvider()
         val colors = PaneTheme.colors
         if (uri == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Open a video or audio file from File Explorer.", style = PaneTheme.typography.body, color = colors.textSecondary)
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Open a video or audio file to play it here.", style = PaneTheme.typography.body, color = colors.textSecondary)
+                PaneTextButton("Open video or audio…", variant = PaneButtonVariant.Accent, onClick = onPickMedia)
             }
         } else {
             Column(Modifier.fillMaxSize().padding(PaneTokens.Spacing.sm), verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
-                Text(uri.lastPathSegment ?: uri.toString(), style = PaneTheme.typography.caption, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                ) {
+                    Text(
+                        uri.lastPathSegment ?: uri.toString(),
+                        style = PaneTheme.typography.caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PaneTextButton("Open file…", onClick = onPickMedia)
+                }
                 Box(
                     Modifier
                         .weight(1f)
@@ -108,7 +128,8 @@ class MediaViewerApp(
 
 /** In-window PDF viewer powered by Android's built-in PdfRenderer. */
 class PdfViewerApp(
-    private val pdfUriProvider: () -> Uri?
+    private val pdfUriProvider: () -> Uri?,
+    private val onPickPdf: () -> Unit = {}
 ) : PaneApp {
     override val id = "pdf_viewer"
     override val title = "PDF Viewer"
@@ -168,6 +189,7 @@ class PdfViewerApp(
                 PaneTextButton("Next →", enabled = pageIndex + 1 < pageCount, onClick = { pageIndex++ })
                 Spacer(Modifier.weight(1f))
                 Text(uri?.lastPathSegment ?: "", style = PaneTheme.typography.caption, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PaneTextButton("Open PDF…", variant = PaneButtonVariant.Accent, onClick = onPickPdf)
             }
 
             Box(
@@ -180,7 +202,13 @@ class PdfViewerApp(
                 contentAlignment = Alignment.Center
             ) {
                 when {
-                    uri == null -> Text("Open a .pdf file from File Explorer.", color = colors.textSecondary)
+                    uri == null -> Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                    ) {
+                        Text("Open a .pdf file to view it here.", color = colors.textSecondary)
+                        PaneTextButton("Open PDF…", variant = PaneButtonVariant.Accent, onClick = onPickPdf)
+                    }
                     errorMsg != null -> Text(errorMsg!!, color = colors.danger)
                     pageBitmap != null -> Image(
                         bitmap = pageBitmap!!,
@@ -203,11 +231,12 @@ private data class PptxSlide(
 
 /** Read-only .pptx viewer using only ZipInputStream + XmlPullParser (zero extra libraries). */
 class PptxViewerApp(
-    private val pptxUriProvider: () -> Uri?
+    private val pptxUriProvider: () -> Uri?,
+    private val onPickPptx: () -> Unit = {}
 ) : PaneApp {
     override val id = "pptx_viewer"
     override val title = "Slides Viewer"
-    override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Folder, size = 20.dp) }
+    override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Slides, size = 20.dp) }
     override val defaultSize = DpSize(780.dp, 480.dp)
     override val minimumSize = DpSize(440.dp, 300.dp)
 
@@ -285,6 +314,7 @@ class PptxViewerApp(
                 )
                 PaneTextButton("Next →", enabled = currentIdx + 1 < slides.size, onClick = { currentIdx++ })
                 Spacer(Modifier.weight(1f))
+                PaneTextButton("Open .pptx…", onClick = onPickPptx)
                 PaneTextButton(
                     if (isFullscreen) "Exit Fullscreen" else "Fullscreen",
                     variant = PaneButtonVariant.Accent,
@@ -302,7 +332,14 @@ class PptxViewerApp(
                     .padding(PaneTokens.Spacing.lg)
             ) {
                 when {
-                    uri == null -> Text("Open a .pptx file from File Explorer.", color = colors.textSecondary, modifier = Modifier.align(Alignment.Center))
+                    uri == null -> Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                    ) {
+                        Text("Open a .pptx presentation to view it here.", color = colors.textSecondary)
+                        PaneTextButton("Open .pptx…", variant = PaneButtonVariant.Accent, onClick = onPickPptx)
+                    }
                     loading -> Text("Loading slides…", color = colors.textSecondary, modifier = Modifier.align(Alignment.Center))
                     errorMsg != null -> Text(errorMsg!!, color = colors.danger, modifier = Modifier.align(Alignment.Center))
                     slides.isEmpty() -> Text("No slides found in this file.", color = colors.textSecondary, modifier = Modifier.align(Alignment.Center))

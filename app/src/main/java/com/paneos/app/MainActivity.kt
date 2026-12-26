@@ -371,9 +371,18 @@ class MainActivity : ComponentActivity() {
             StickyNotesApp(vfs),
             OfficeLiteApp(),
             browserApp,
-            MediaViewerApp { currentMediaUri },
-            PdfViewerApp { currentPdfUri },
-            PptxViewerApp { currentPptxUri },
+            MediaViewerApp(
+                mediaUriProvider = { currentMediaUri },
+                onPickMedia = { pickFileLauncher.launch(arrayOf("video/*", "audio/*")) }
+            ),
+            PdfViewerApp(
+                pdfUriProvider = { currentPdfUri },
+                onPickPdf = { pickFileLauncher.launch(arrayOf("application/pdf")) }
+            ),
+            PptxViewerApp(
+                pptxUriProvider = { currentPptxUri },
+                onPickPptx = { pickFileLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.presentationml.presentation", "*/*")) }
+            ),
             EverydaySuiteApp(
                 vfs = vfs,
                 onOpenAppById = { id -> appsMapState[id]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f)) } },

@@ -1,0 +1,811 @@
+package com.paneos.app.shell
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.paneos.app.apps.PaneApp
+import com.paneos.app.filesystem.VirtualNode
+import com.paneos.app.theme.PaneDepth
+import com.paneos.app.theme.PaneIcon
+import com.paneos.app.theme.PaneIconView
+import com.paneos.app.theme.PaneTheme
+import com.paneos.app.theme.PaneTokens
+import com.paneos.app.theme.components.PaneButtonVariant
+import com.paneos.app.theme.components.PaneCard
+import com.paneos.app.theme.components.PaneMenuRow
+import com.paneos.app.theme.components.PaneSlider
+import com.paneos.app.theme.components.PaneTabStrip
+import com.paneos.app.theme.components.PaneTextBox
+import com.paneos.app.theme.components.PaneTextButton
+import com.paneos.app.theme.components.PaneToggle
+import com.paneos.app.windowing.PaneWindowManager
+import kotlinx.coroutines.delay
+import java.util.Calendar
+import kotlin.math.min
+
+enum class StartMenuSize { Automatic, Small, Large }
+enum class StartAllViewMode { Grid, List, Categories }
+enum class PowerAction { Lock, Sleep, ShutDown, Restart }
+
+@Immutable
+data class PaneNotification(
+    val id: String,
+    val appName: String,
+    val title: String,
+    val body: String,
+    val timeLabel: String
+)
+
+@Immutable
+data class QuickSettingsState(
+    val wifi: Boolean = true,
+    val bluetooth: Boolean = true,
+    val flightMode: Boolean = false,
+    val energySaver: Boolean = false,
+    val nightLight: Boolean = false,
+    val highContrastHint: Boolean = false,
+    val brightness: Float = 1.0f,
+    val volume: Float = 0.7f,
+    val doNotDisturb: Boolean = false
+)
+
+enum class ActivePanel {
+    None,
+    Start,
+    Search,
+    QuickSettings,
+    Notifications,
+    Widgets,
+    TaskView
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StartMenuPanel(
+    visible: Boolean,
+    userName: String,
+    showUserFooter: Boolean,
+    sizeMode: StartMenuSize,
+    showPinned: Boolean,
+    showRecent: Boolean,
+    showAll: Boolean,
+    pinnedAppIds: List<String>,
+    recentFiles: List<VirtualNode>,
+    allApps: List<PaneApp>,
+    onDismiss: () -> Unit,
+    onOpenApp: (PaneApp) -> Unit,
+    onOpenSearch: (String) -> Unit,
+    onPowerAction: (PowerAction) -> Unit
+) {
+    val colors = PaneTheme.colors
+    var query by remember { mutableStateOf("") }
+    var allViewMode by remember { mutableStateOf(StartAllViewMode.Grid) }
+    var showPowerMenu by remember { mutableStateOf(false) }
+
+    val width = when (sizeMode) {
+        StartMenuSize.Small -> 480.dp
+        StartMenuSize.Automatic, StartMenuSize.Large -> PaneTokens.Sizes.startMenuWidth
+    }
+    val maxHeight = when (sizeMode) {
+        StartMenuSize.Small -> 420.dp
+        StartMenuSize.Automatic, StartMenuSize.Large -> PaneTokens.Sizes.startMenuMaxHeight
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(PaneTokens.Motion.PANEL_MS)) + slideInVertically(tween(PaneTokens.Motion.PANEL_MS)) { it / 6 },
+        exit = fadeOut(tween(PaneTokens.Motion.PANEL_MS)) + slideOutVertically(tween(PaneTokens.Motion.PANEL_MS)) { it / 6 }
+    ) {
+        PaneCard(
+            depth = PaneDepth.Flyout,
+            modifier = Modifier
+                .width(width)
+                .heightIn(max = maxHeight)
+        ) {
+            PaneTextBox(
+                value = query,
+                onValueChange = {
+                    query = it
+                    if (it.isNotBlank()) onOpenSearch(it)
+                },
+                placeholder = "Search for apps, settings, and files…",
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.md))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md)
+            ) {
+                if (showPinned) {
+                    Text("Pinned", style = PaneTheme.typography.bodySemibold, color = colors.textPrimary)
+                    val pinned = pinnedAppIds.mapNotNull { id -> allApps.firstOrNull { it.id == id } }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                    ) {
+                        pinned.forEach { app ->
+                            StartAppTile(app = app, onClick = {
+                                onDismiss()
+                                onOpenApp(app)
+                            })
+                        }
+                    }
+                }
+
+                if (showRecent) {
+                    Text("Recommended", style = PaneTheme.typography.bodySemibold, color = colors.textPrimary)
+                    if (recentFiles.isEmpty()) {
+                        Text("Recent files and newly opened apps will appear here.", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                    } else {
+                        recentFiles.take(4).forEach { file ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(PaneTokens.Shapes.listHighlight)
+                                    .clickable {
+                                        onDismiss()
+                                        allApps.firstOrNull { it.id == "explorer" }?.let(onOpenApp)
+                                    }
+                                    .padding(PaneTokens.Spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                            ) {
+                                PaneIconView(if (file.isDirectory) PaneIcon.Folder else PaneIcon.TextFile, size = 18.dp)
+                                Text(file.name, style = PaneTheme.typography.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+
+                if (showAll) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("All apps", style = PaneTheme.typography.bodySemibold, color = colors.textPrimary)
+                        PaneTabStrip(
+                            tabs = listOf("Grid", "List", "Category"),
+                            selectedIndex = allViewMode.ordinal,
+                            onTabSelected = { allViewMode = StartAllViewMode.entries[it] }
+                        )
+                    }
+
+                    when (allViewMode) {
+                        StartAllViewMode.Grid -> {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                            ) {
+                                allApps.sortedBy { it.title }.forEach { app ->
+                                    StartAppTile(app = app, onClick = {
+                                        onDismiss()
+                                        onOpenApp(app)
+                                    })
+                                }
+                            }
+                        }
+                        StartAllViewMode.List, StartAllViewMode.Categories -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                allApps.sortedBy { it.title }.forEach { app ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(PaneTokens.Sizes.menuRowHeight)
+                                            .clip(PaneTokens.Shapes.listHighlight)
+                                            .clickable {
+                                                onDismiss()
+                                                onOpenApp(app)
+                                            }
+                                            .padding(horizontal = PaneTokens.Spacing.sm),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md)
+                                    ) {
+                                        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { app.icon() }
+                                        Text(app.title, style = PaneTheme.typography.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.md))
+
+            // Footer: user profile + power menu
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(PaneTokens.Sizes.borderStroke, colors.divider, PaneTokens.Shapes.button)
+                    .padding(horizontal = PaneTokens.Spacing.md, vertical = PaneTokens.Spacing.xs),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showUserFooter) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentSubtle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PaneIconView(PaneIcon.User, size = 16.dp)
+                        }
+                        Text(userName, style = PaneTheme.typography.bodySemibold)
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+
+                Box {
+                    PaneTextButton("Power", onClick = { showPowerMenu = true }, variant = PaneButtonVariant.Subtle)
+                    DropdownMenu(
+                        expanded = showPowerMenu,
+                        onDismissRequest = { showPowerMenu = false },
+                        modifier = Modifier
+                            .background(colors.flyoutBackground)
+                            .border(PaneTokens.Sizes.borderStroke, colors.borderSubtle, PaneTokens.Shapes.menu)
+                    ) {
+                        PaneMenuRow("Lock", onClick = { showPowerMenu = false; onDismiss(); onPowerAction(PowerAction.Lock) })
+                        PaneMenuRow("Sleep", onClick = { showPowerMenu = false; onDismiss(); onPowerAction(PowerAction.Sleep) })
+                        PaneMenuRow("Restart", onClick = { showPowerMenu = false; onDismiss(); onPowerAction(PowerAction.Restart) })
+                        PaneMenuRow("Shut down", onClick = { showPowerMenu = false; onDismiss(); onPowerAction(PowerAction.ShutDown) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartAppTile(app: PaneApp, onClick: () -> Unit) {
+    val colors = PaneTheme.colors
+    Column(
+        modifier = Modifier
+            .size(84.dp, 72.dp)
+            .clip(PaneTokens.Shapes.button)
+            .clickable(onClick = onClick)
+            .padding(PaneTokens.Spacing.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            app.icon()
+        }
+        Spacer(modifier = Modifier.height(PaneTokens.Spacing.xs))
+        Text(
+            text = app.title,
+            style = PaneTheme.typography.caption,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun SearchPanel(
+    visible: Boolean,
+    initialQuery: String,
+    recentSearches: List<String>,
+    allApps: List<PaneApp>,
+    settingEntries: List<Pair<String, String>>,
+    files: List<VirtualNode>,
+    onDismiss: () -> Unit,
+    onOpenApp: (PaneApp) -> Unit,
+    onOpenSettingCategory: (String) -> Unit,
+    onRecordSearch: (String) -> Unit
+) {
+    val colors = PaneTheme.colors
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(PaneTokens.Motion.PANEL_MS)),
+        exit = fadeOut(tween(PaneTokens.Motion.PANEL_MS))
+    ) {
+        PaneCard(
+            depth = PaneDepth.Flyout,
+            modifier = Modifier
+                .width(540.dp)
+                .heightIn(max = 460.dp)
+        ) {
+            PaneTextBox(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Type to search apps, settings, and files…",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.md))
+
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)
+            ) {
+                if (query.isBlank()) {
+                    Text("Recent searches", style = PaneTheme.typography.bodySemibold, color = colors.textSecondary)
+                    if (recentSearches.isEmpty()) {
+                        Text("No recent searches yet.", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                    } else {
+                        recentSearches.forEach { term ->
+                            PaneMenuRow(label = term, onClick = { query = term })
+                        }
+                    }
+                } else {
+                    val q = query.trim().lowercase()
+                    val matchedApps = allApps.filter { fuzzyMatch(q, it.title.lowercase()) }
+                    val matchedSettings = settingEntries.filter { fuzzyMatch(q, it.first.lowercase()) }
+                    val matchedFiles = files.filter { fuzzyMatch(q, it.name.lowercase()) }
+
+                    if (matchedApps.isEmpty() && matchedSettings.isEmpty() && matchedFiles.isEmpty()) {
+                        Text("No results for \"$query\". Try a shorter word.", style = PaneTheme.typography.body, color = colors.textSecondary)
+                    } else {
+                        matchedApps.forEach { app ->
+                            PaneMenuRow(
+                                label = app.title,
+                                trailingText = "App",
+                                onClick = {
+                                    onRecordSearch(query)
+                                    onDismiss()
+                                    onOpenApp(app)
+                                }
+                            )
+                        }
+                        matchedSettings.forEach { (label, cat) ->
+                            PaneMenuRow(
+                                label = label,
+                                trailingText = "Setting",
+                                onClick = {
+                                    onRecordSearch(query)
+                                    onDismiss()
+                                    onOpenSettingCategory(cat)
+                                }
+                            )
+                        }
+                        matchedFiles.take(8).forEach { node ->
+                            PaneMenuRow(
+                                label = node.name,
+                                trailingText = if (node.isDirectory) "Folder" else "File",
+                                onClick = {
+                                    onRecordSearch(query)
+                                    onDismiss()
+                                    allApps.firstOrNull { it.id == "explorer" }?.let(onOpenApp)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun fuzzyMatch(query: String, target: String): Boolean {
+    if (target.contains(query)) return true
+    if (query.length < 3) return false
+    // Tolerates 1-2 typos via bounded Levenshtein against words in target
+    return target.split(" ", "-", "_").any { word ->
+        levenshtein(query, word.take(query.length + 1)) <= if (query.length >= 5) 2 else 1
+    }
+}
+
+private fun levenshtein(a: String, b: String): Int {
+    val dp = Array(a.length + 1) { IntArray(b.length + 1) }
+    for (i in 0..a.length) dp[i][0] = i
+    for (j in 0..b.length) dp[0][j] = j
+    for (i in 1..a.length) {
+        for (j in 1..b.length) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            dp[i][j] = min(min(dp[i - 1][j] + 1, dp[i][j - 1] + 1), dp[i - 1][j - 1] + cost)
+        }
+    }
+    return dp[a.length][b.length]
+}
+
+@Composable
+fun QuickSettingsPanel(
+    visible: Boolean,
+    state: QuickSettingsState,
+    onUpdate: (QuickSettingsState) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = PaneTheme.colors
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(PaneTokens.Motion.PANEL_MS)),
+        exit = fadeOut(tween(PaneTokens.Motion.PANEL_MS))
+    ) {
+        PaneCard(depth = PaneDepth.Flyout, modifier = Modifier.width(340.dp)) {
+            Text("Quick settings", style = PaneTheme.typography.bodySemibold)
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.sm))
+
+            Column(verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)) {
+                    QuickTile("Wi-Fi", state.wifi, Modifier.weight(1f)) { onUpdate(state.copy(wifi = !state.wifi)) }
+                    QuickTile("Bluetooth", state.bluetooth, Modifier.weight(1f)) { onUpdate(state.copy(bluetooth = !state.bluetooth)) }
+                    QuickTile("Flight mode", state.flightMode, Modifier.weight(1f)) { onUpdate(state.copy(flightMode = !state.flightMode)) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)) {
+                    QuickTile("Energy saver", state.energySaver, Modifier.weight(1f)) { onUpdate(state.copy(energySaver = !state.energySaver)) }
+                    QuickTile("Night light", state.nightLight, Modifier.weight(1f)) { onUpdate(state.copy(nightLight = !state.nightLight)) }
+                    QuickTile("Accessibility", state.highContrastHint, Modifier.weight(1f)) { onUpdate(state.copy(highContrastHint = !state.highContrastHint)) }
+                }
+
+                Text("Brightness (in-app)", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                PaneSlider(value = state.brightness, valueRange = 0.35f..1f, onValueChange = { onUpdate(state.copy(brightness = it)) })
+
+                Text("Volume (in-app)", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                PaneSlider(value = state.volume, valueRange = 0f..1f, onValueChange = { onUpdate(state.copy(volume = it)) })
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Simulated toggles", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                    PaneTextButton("All settings", onClick = onOpenSettings, variant = PaneButtonVariant.Subtle)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    PaneTextButton(
+        text = label,
+        onClick = onClick,
+        modifier = modifier,
+        variant = if (active) PaneButtonVariant.Accent else PaneButtonVariant.Standard
+    )
+}
+
+@Composable
+fun NotificationsCalendarPanel(
+    visible: Boolean,
+    notifications: List<PaneNotification>,
+    doNotDisturb: Boolean,
+    onToggleDnd: (Boolean) -> Unit,
+    onClearAll: () -> Unit
+) {
+    val colors = PaneTheme.colors
+    var focusSeconds by remember { mutableIntStateOf(25 * 60) }
+    var focusRunning by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(focusRunning) {
+        while (focusRunning && focusSeconds > 0) {
+            delay(1000)
+            focusSeconds--
+        }
+        if (focusSeconds == 0) focusRunning = false
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(PaneTokens.Motion.PANEL_MS)),
+        exit = fadeOut(tween(PaneTokens.Motion.PANEL_MS))
+    ) {
+        PaneCard(depth = PaneDepth.Flyout, modifier = Modifier.width(340.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Notifications", style = PaneTheme.typography.bodySemibold)
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
+                    PaneToggle(checked = doNotDisturb, onCheckedChange = onToggleDnd, label = "DND")
+                    PaneTextButton("Clear", onClick = onClearAll, variant = PaneButtonVariant.Subtle)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.sm))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 160.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)
+            ) {
+                if (notifications.isEmpty()) {
+                    Text("No new notifications.", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                } else {
+                    notifications.forEach { n ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(PaneTokens.Shapes.button)
+                                .background(colors.cardSecondary)
+                                .padding(PaneTokens.Spacing.sm)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(n.appName, style = PaneTheme.typography.caption, color = colors.accent)
+                                Text(n.timeLabel, style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            }
+                            Text(n.title, style = PaneTheme.typography.bodySemibold)
+                            Text(n.body, style = PaneTheme.typography.caption, color = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.md))
+
+            // Compact Month Calendar header + Focus timer
+            val cal = Calendar.getInstance()
+            val monthName = cal.getDisplayName(Calendar.MONTH, Calendar.LONG, java.util.Locale.getDefault()) ?: "Month"
+            val year = cal.get(Calendar.YEAR)
+            val day = cal.get(Calendar.DAY_OF_MONTH)
+            Text("$monthName $year · Today: $day", style = PaneTheme.typography.bodySemibold)
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.xs))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val mins = focusSeconds / 60
+                val secs = focusSeconds % 60
+                Text(
+                    text = "Focus: %02d:%02d".format(mins, secs),
+                    style = PaneTheme.typography.body
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
+                    PaneTextButton(
+                        text = if (focusRunning) "Pause" else "Start",
+                        onClick = { focusRunning = !focusRunning },
+                        variant = PaneButtonVariant.Accent
+                    )
+                    PaneTextButton(
+                        text = "Reset",
+                        onClick = { focusRunning = false; focusSeconds = 25 * 60 }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WidgetsBoardPanel(
+    visible: Boolean,
+    onDismiss: () -> Unit
+) {
+    val colors = PaneTheme.colors
+    var activeWidgets by remember {
+        mutableStateOf(listOf("Weather", "Clock", "To-do", "Notes", "Calendar", "Photos"))
+    }
+    var wideWidgets by remember { mutableStateOf(setOf("Weather")) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(PaneTokens.Motion.PANEL_MS)),
+        exit = fadeOut(tween(PaneTokens.Motion.PANEL_MS))
+    ) {
+        PaneCard(
+            depth = PaneDepth.Flyout,
+            modifier = Modifier
+                .width(560.dp)
+                .heightIn(max = 460.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Widgets (sample data)", style = PaneTheme.typography.subtitle)
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
+                    val missing = listOf("Weather", "Clock", "To-do", "Notes", "Calendar", "Photos") - activeWidgets.toSet()
+                    if (missing.isNotEmpty()) {
+                        PaneTextButton("+ Add ${missing.first()}", onClick = { activeWidgets = activeWidgets + missing.first() })
+                    }
+                    PaneTextButton("Close", onClick = onDismiss)
+                }
+            }
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.md))
+
+            FlowRow(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+            ) {
+                activeWidgets.forEach { w ->
+                    val isWide = w in wideWidgets
+                    Column(
+                        modifier = Modifier
+                            .width(if (isWide) 320.dp else 156.dp)
+                            .clip(PaneTokens.Shapes.window)
+                            .background(colors.cardSecondary)
+                            .border(1.dp, colors.borderSubtle, PaneTokens.Shapes.window)
+                            .padding(PaneTokens.Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(w, style = PaneTheme.typography.bodySemibold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (isWide) "▣" else "▢",
+                                    style = PaneTheme.typography.caption,
+                                    color = colors.accent,
+                                    modifier = Modifier.clickable {
+                                        wideWidgets = if (isWide) wideWidgets - w else wideWidgets + w
+                                    }
+                                )
+                                Text(
+                                    text = "✕",
+                                    style = PaneTheme.typography.caption,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.clickable { activeWidgets = activeWidgets - w }
+                                )
+                            }
+                        }
+                        when (w) {
+                            "Weather" -> Text("26°C · Partly cloudy · Sample forecast", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            "Clock" -> Text("Local desktop clock · 24h", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            "To-do" -> Text("• Test PaneOS\n• Try Snap Layouts", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            "Notes" -> Text("Quick pinned note.", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            "Calendar" -> Text("No events today.", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            "Photos" -> Text("Original PaneOS Gallery", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TaskViewOverlay(
+    visible: Boolean,
+    windowManager: PaneWindowManager,
+    onDismiss: () -> Unit
+) {
+    val colors = PaneTheme.colors
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(PaneTokens.Motion.PANEL_MS)),
+        exit = fadeOut(tween(PaneTokens.Motion.PANEL_MS))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.scrim)
+                .clickable(onClick = onDismiss)
+                .padding(PaneTokens.Spacing.xl)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md)) {
+                    Text("Open windows", style = PaneTheme.typography.subtitle, color = Color.White)
+                    val desktopWindows = windowManager.windows.filter { it.virtualDesktopId == windowManager.activeDesktopId }
+                    if (desktopWindows.isEmpty()) {
+                        Text("No open windows on this desktop.", style = PaneTheme.typography.body, color = Color.White.copy(alpha = 0.8f))
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md)
+                        ) {
+                            desktopWindows.forEach { win ->
+                                PaneCard(
+                                    depth = PaneDepth.Window,
+                                    modifier = Modifier
+                                        .size(200.dp, 120.dp)
+                                        .clickable {
+                                            windowManager.focusWindow(win.id)
+                                            onDismiss()
+                                        }
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(win.title, style = PaneTheme.typography.bodySemibold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "✕",
+                                            style = PaneTheme.typography.caption,
+                                            color = colors.danger,
+                                            modifier = Modifier.clickable { windowManager.closeWindow(win.id) }
+                                        )
+                                    }
+                                    Spacer(Modifier.height(PaneTokens.Spacing.sm))
+                                    Text("${win.width.toInt()} × ${win.height.toInt()}", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Virtual Desktops bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(PaneTokens.Shapes.window)
+                        .background(colors.flyoutBackground.copy(alpha = 0.92f))
+                        .padding(PaneTokens.Spacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    windowManager.desktops.forEach { desk ->
+                        val active = desk.id == windowManager.activeDesktopId
+                        Row(
+                            modifier = Modifier
+                                .clip(PaneTokens.Shapes.button)
+                                .background(if (active) colors.accentSubtle else colors.cardSecondary)
+                                .border(1.dp, if (active) colors.accent else colors.borderSubtle, PaneTokens.Shapes.button)
+                                .clickable {
+                                    windowManager.activeDesktopId = desk.id
+                                    onDismiss()
+                                }
+                                .padding(horizontal = PaneTokens.Spacing.md, vertical = PaneTokens.Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                        ) {
+                            Text(desk.name, style = PaneTheme.typography.bodySemibold)
+                            if (windowManager.desktops.size > 1) {
+                                Text(
+                                    "✕",
+                                    style = PaneTheme.typography.caption,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.clickable { windowManager.removeDesktop(desk.id) }
+                                )
+                            }
+                        }
+                    }
+                    PaneTextButton("+ New desktop", onClick = { windowManager.addDesktop() })
+                }
+            }
+        }
+    }
+}

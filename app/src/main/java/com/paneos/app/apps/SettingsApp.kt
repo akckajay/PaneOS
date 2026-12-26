@@ -72,7 +72,8 @@ class SettingsApp(
     private val settingsProvider: () -> PaneOsSettings,
     private val onUpdateSettings: ((PaneOsSettings) -> PaneOsSettings) -> Unit,
     private val onResetPaneOs: () -> Unit,
-    private val initialCategoryProvider: () -> String = { "Home" }
+    private val initialCategoryProvider: () -> String = { "Home" },
+    private val onPickPhotoWallpaper: () -> Unit = {}
 ) : PaneApp {
     override val id = "settings"
     override val title = "Settings"
@@ -85,7 +86,8 @@ class SettingsApp(
             settings = settingsProvider(),
             initialCategory = initialCategoryProvider(),
             onUpdate = onUpdateSettings,
-            onReset = onResetPaneOs
+            onReset = onResetPaneOs,
+            onPickPhotoWallpaper = onPickPhotoWallpaper
         )
     }
 }
@@ -96,7 +98,8 @@ private fun SettingsContent(
     settings: PaneOsSettings,
     initialCategory: String,
     onUpdate: ((PaneOsSettings) -> PaneOsSettings) -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onPickPhotoWallpaper: () -> Unit
 ) {
     val colors = PaneTheme.colors
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }

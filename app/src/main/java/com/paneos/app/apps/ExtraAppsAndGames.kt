@@ -416,8 +416,8 @@ class BrowserApp(
             Box(Modifier.weight(1f).fillMaxWidth().clip(PaneTokens.Shapes.button).border(1.dp, PaneTheme.colors.borderSubtle, PaneTokens.Shapes.button)) {
                 val tabId = activeTab.id
                 val trigger = activeTab.loadTrigger
+                androidx.compose.runtime.key(tabId) {
                 AndroidView(
-                    key = { tabId },
                     factory = { ctx ->
                         WebView(ctx).apply {
                             tag = 0
@@ -478,6 +478,7 @@ class BrowserApp(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                }
             }
         }
     }

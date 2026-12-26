@@ -6,9 +6,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -620,46 +622,48 @@ private fun evalSimpleMath(input: String): String? {
     if (clean.isEmpty() || !clean.any { it in "+-*/^()" }) return null
     if (!clean.all { it.isDigit() || it in ".+-*/^()" }) return null
     return runCatching {
-        var pos = 0
-        fun peek(): Char? = if (pos < clean.length) clean[pos] else null
-        fun parseFactor(): Double {
-            if (peek() == '+') { pos++; return parseFactor() }
-            if (peek() == '-') { pos++; return -parseFactor() }
-            if (peek() == '(') {
-                pos++
-                val v = parseExpr()
-                if (peek() == ')') pos++ else error("paren")
+        val parser = object {
+            var pos = 0
+            fun peek(): Char? = if (pos < clean.length) clean[pos] else null
+            fun parseFactor(): Double {
+                if (peek() == '+') { pos++; return parseFactor() }
+                if (peek() == '-') { pos++; return -parseFactor() }
+                if (peek() == '(') {
+                    pos++
+                    val v = parseExpr()
+                    if (peek() == ')') pos++ else error("paren")
+                    return v
+                }
+                val start = pos
+                while (peek()?.let { it.isDigit() || it == '.' } == true) pos++
+                if (start == pos) error("num")
+                return clean.substring(start, pos).toDouble()
+            }
+            fun parsePower(): Double {
+                val base = parseFactor()
+                return if (peek() == '^') { pos++; Math.pow(base, parsePower()) } else base
+            }
+            fun parseTerm(): Double {
+                var v = parsePower()
+                while (peek() == '*' || peek() == '/') {
+                    val op = clean[pos++]
+                    val r = parsePower()
+                    v = if (op == '*') v * r else v / r
+                }
                 return v
             }
-            val start = pos
-            while (peek()?.let { it.isDigit() || it == '.' } == true) pos++
-            if (start == pos) error("num")
-            return clean.substring(start, pos).toDouble()
-        }
-        fun parsePower(): Double {
-            val base = parseFactor()
-            return if (peek() == '^') { pos++; Math.pow(base, parsePower()) } else base
-        }
-        fun parseTerm(): Double {
-            var v = parsePower()
-            while (peek() == '*' || peek() == '/') {
-                val op = clean[pos++]
-                val r = parsePower()
-                v = if (op == '*') v * r else v / r
+            fun parseExpr(): Double {
+                var v = parseTerm()
+                while (peek() == '+' || peek() == '-') {
+                    val op = clean[pos++]
+                    val r = parseTerm()
+                    v = if (op == '+') v + r else v - r
+                }
+                return v
             }
-            return v
         }
-        fun parseExpr(): Double {
-            var v = parseTerm()
-            while (peek() == '+' || peek() == '-') {
-                val op = clean[pos++]
-                val r = parseTerm()
-                v = if (op == '+') v + r else v - r
-            }
-            return v
-        }
-        val res = parseExpr()
-        if (pos != clean.length || res.isNaN() || res.isInfinite()) return null
+        val res = parser.parseExpr()
+        if (parser.pos != clean.length || res.isNaN() || res.isInfinite()) return null
         if (res == res.toLong().toDouble()) res.toLong().toString() else "%.6f".format(res).trimEnd('0').trimEnd('.')
     }.getOrNull()
 }

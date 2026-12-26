@@ -80,7 +80,8 @@ data class DesktopItem(
     val appId: String,
     val gridCol: Int,
     val gridRow: Int,
-    val nodePath: String? = null
+    val nodePath: String? = null,
+    val customIcon: (@Composable () -> Unit)? = null
 )
 
 @Composable

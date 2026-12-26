@@ -61,7 +61,7 @@ class MediaViewerApp(
 ) : PaneApp {
     override val id = "media_viewer"
     override val title = "Media Player"
-    override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Play, size = 20.dp) }
+    override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.MediaPlayer, size = 20.dp) }
     override val defaultSize = DpSize(720.dp, 440.dp)
     override val minimumSize = DpSize(400.dp, 260.dp)
 
@@ -83,22 +83,23 @@ class MediaViewerApp(
                         .background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
-                    AndroidView(
-                        key = { uri.toString() },
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                val controller = MediaController(ctx)
-                                controller.setAnchorView(this)
-                                setMediaController(controller)
-                                setVideoURI(uri)
-                                setOnPreparedListener { mp ->
-                                    mp.isLooping = false
-                                    start()
+                    androidx.compose.runtime.key(uri.toString()) {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val controller = MediaController(ctx)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(uri)
+                                    setOnPreparedListener { mp ->
+                                        mp.isLooping = false
+                                        start()
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }

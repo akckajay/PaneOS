@@ -1,0 +1,255 @@
+package com.paneos.app.theme
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+enum class PaneWallpaperStyle(val label: String, val isDark: Boolean) {
+    LightBloom("Daylight Bloom", false),
+    LightMist("Morning Mist", false),
+    LightDune("Soft Dune", false),
+    LightPrism("Arctic Prism", false),
+    DarkCobalt("Midnight Cobalt", true),
+    DarkAurora("Aurora Silk", true),
+    DarkObsidian("Obsidian Wave", true),
+    DarkNebula("Velvet Nebula", true);
+
+    companion object {
+        val lightWallpapers = entries.filter { !it.isDark }
+        val darkWallpapers = entries.filter { it.isDark }
+    }
+}
+
+@Composable
+fun PaneOsLogo(
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    primaryColor: Color = PaneTheme.colors.accent,
+    secondaryColor: Color = Color(0xFF5CC0FF)
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val r = CornerRadius(w * 0.12f, h * 0.12f)
+
+        // Back pane
+        drawRoundRect(
+            color = primaryColor,
+            topLeft = Offset(w * 0.10f, h * 0.10f),
+            size = Size(w * 0.56f, h * 0.56f),
+            cornerRadius = r
+        )
+        // Front floating pane
+        drawRoundRect(
+            color = secondaryColor.copy(alpha = 0.92f),
+            topLeft = Offset(w * 0.34f, h * 0.34f),
+            size = Size(w * 0.56f, h * 0.56f),
+            cornerRadius = r
+        )
+        // Subtle top highlight on front pane
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.30f),
+            topLeft = Offset(w * 0.34f, h * 0.34f),
+            size = Size(w * 0.56f, h * 0.14f),
+            cornerRadius = r
+        )
+    }
+}
+
+@Composable
+fun PaneWallpaperCanvas(
+    style: PaneWallpaperStyle,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+
+        when (style) {
+            PaneWallpaperStyle.LightBloom -> {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFFE7F1FB), Color(0xFFF6EEF9), Color(0xFFDCEAFB)),
+                        start = Offset.Zero,
+                        end = Offset(w, h)
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x887EC8FF), Color(0x007EC8FF)),
+                        center = Offset(w * 0.62f, h * 0.45f),
+                        radius = h * 0.72f
+                    ),
+                    center = Offset(w * 0.62f, h * 0.45f),
+                    radius = h * 0.72f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x66C79EFF), Color(0x00C79EFF)),
+                        center = Offset(w * 0.35f, h * 0.68f),
+                        radius = h * 0.58f
+                    ),
+                    center = Offset(w * 0.35f, h * 0.68f),
+                    radius = h * 0.58f
+                )
+            }
+            PaneWallpaperStyle.LightMist -> {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFE3F2F1), Color(0xFFF4F8F7))
+                    )
+                )
+                val path = Path().apply {
+                    moveTo(0f, h * 0.55f)
+                    cubicTo(w * 0.3f, h * 0.35f, w * 0.65f, h * 0.75f, w, h * 0.45f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = path,
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0x5548B8B0), Color(0x33A8E0DA)),
+                        start = Offset(0f, h * 0.4f),
+                        end = Offset(w, h)
+                    )
+                )
+            }
+            PaneWallpaperStyle.LightDune -> {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFFFAF1E6), Color(0xFFF5E3D3), Color(0xFFEBD2BE))
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x66F3B178), Color(0x00F3B178)),
+                        center = Offset(w * 0.72f, h * 0.32f),
+                        radius = h * 0.6f
+                    ),
+                    center = Offset(w * 0.72f, h * 0.32f),
+                    radius = h * 0.6f
+                )
+            }
+            PaneWallpaperStyle.LightPrism -> {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFFEDF2FA), Color(0xFFE0E9F8), Color(0xFFF7F9FC))
+                    )
+                )
+                val prism = Path().apply {
+                    moveTo(w * 0.25f, h)
+                    lineTo(w * 0.55f, h * 0.15f)
+                    lineTo(w * 0.85f, h)
+                    close()
+                }
+                drawPath(
+                    path = prism,
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0x444B8EF5), Color(0x2299C2FF)),
+                        start = Offset(w * 0.55f, h * 0.15f),
+                        end = Offset(w * 0.7f, h)
+                    )
+                )
+            }
+            PaneWallpaperStyle.DarkCobalt -> {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFF071324), Color(0xFF0B2240), Color(0xFF06101E)),
+                        start = Offset.Zero,
+                        end = Offset(w, h)
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xAA1B6CE0), Color(0x001B6CE0)),
+                        center = Offset(w * 0.55f, h * 0.48f),
+                        radius = h * 0.68f
+                    ),
+                    center = Offset(w * 0.55f, h * 0.48f),
+                    radius = h * 0.68f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x7700A6E8), Color(0x0000A6E8)),
+                        center = Offset(w * 0.38f, h * 0.65f),
+                        radius = h * 0.45f
+                    ),
+                    center = Offset(w * 0.38f, h * 0.65f),
+                    radius = h * 0.45f
+                )
+            }
+            PaneWallpaperStyle.DarkAurora -> {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFF071718), Color(0xFF0D2829))
+                    )
+                )
+                val ribbon = Path().apply {
+                    moveTo(0f, h * 0.62f)
+                    cubicTo(w * 0.28f, h * 0.28f, w * 0.68f, h * 0.78f, w, h * 0.34f)
+                    lineTo(w, h * 0.56f)
+                    cubicTo(w * 0.65f, h * 0.96f, w * 0.30f, h * 0.48f, 0f, h * 0.80f)
+                    close()
+                }
+                drawPath(
+                    path = ribbon,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color(0x7714B8A6), Color(0x8838BDF8), Color(0x66818CF8))
+                    )
+                )
+            }
+            PaneWallpaperStyle.DarkObsidian -> {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFF111115), Color(0xFF1C1D24), Color(0xFF0E0E12))
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x55525B76), Color(0x00525B76)),
+                        center = Offset(w * 0.70f, h * 0.35f),
+                        radius = h * 0.75f
+                    ),
+                    center = Offset(w * 0.70f, h * 0.35f),
+                    radius = h * 0.75f
+                )
+            }
+            PaneWallpaperStyle.DarkNebula -> {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0xFF150B24), Color(0xFF23113A), Color(0xFF0D0818))
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x889333EA), Color(0x009333EA)),
+                        center = Offset(w * 0.42f, h * 0.44f),
+                        radius = h * 0.62f
+                    ),
+                    center = Offset(w * 0.42f, h * 0.44f),
+                    radius = h * 0.62f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x66EC4899), Color(0x00EC4899)),
+                        center = Offset(w * 0.68f, h * 0.62f),
+                        radius = h * 0.50f
+                    ),
+                    center = Offset(w * 0.68f, h * 0.62f),
+                    radius = h * 0.50f
+                )
+            }
+        }
+    }
+}

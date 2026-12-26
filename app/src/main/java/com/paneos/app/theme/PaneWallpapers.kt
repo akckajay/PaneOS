@@ -1,9 +1,20 @@
 package com.paneos.app.theme
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -11,6 +22,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -69,8 +83,44 @@ fun PaneOsLogo(
 @Composable
 fun PaneWallpaperCanvas(
     style: PaneWallpaperStyle,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    customWallpaperUri: String? = null,
+    reducedMotion: Boolean = LocalReducedMotion.current
 ) {
+    val context = LocalContext.current
+    val customBitmap = remember(customWallpaperUri) {
+        if (customWallpaperUri.isNullOrBlank()) null
+        else runCatching {
+            val uri = Uri.parse(customWallpaperUri)
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+    }
+    if (customBitmap != null) {
+        Image(
+            bitmap = customBitmap,
+            contentDescription = "Wallpaper",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
+    val auroraPhase = if (style == PaneWallpaperStyle.DarkAurora && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "aurora")
+        val anim by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "auroraPhase"
+        )
+        anim
+    } else 0.5f
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -195,17 +245,33 @@ fun PaneWallpaperCanvas(
                         colors = listOf(Color(0xFF071718), Color(0xFF0D2829))
                     )
                 )
+                val shift = (auroraPhase - 0.5f) * 0.22f
                 val ribbon = Path().apply {
-                    moveTo(0f, h * 0.62f)
-                    cubicTo(w * 0.28f, h * 0.28f, w * 0.68f, h * 0.78f, w, h * 0.34f)
-                    lineTo(w, h * 0.56f)
-                    cubicTo(w * 0.65f, h * 0.96f, w * 0.30f, h * 0.48f, 0f, h * 0.80f)
+                    moveTo(0f, h * (0.62f + shift))
+                    cubicTo(w * 0.28f, h * (0.28f - shift), w * 0.68f, h * (0.78f + shift * 0.8f), w, h * (0.34f - shift * 0.6f))
+                    lineTo(w, h * (0.56f - shift * 0.6f))
+                    cubicTo(w * 0.65f, h * (0.96f + shift * 0.8f), w * 0.30f, h * (0.48f - shift), 0f, h * (0.80f + shift))
                     close()
                 }
                 drawPath(
                     path = ribbon,
                     brush = Brush.horizontalGradient(
-                        colors = listOf(Color(0x7714B8A6), Color(0x8838BDF8), Color(0x66818CF8))
+                        colors = listOf(Color(0x7714B8A6), Color(0x8838BDF8), Color(0x66818CF8)),
+                        startX = w * (auroraPhase * 0.15f),
+                        endX = w * (0.85f + auroraPhase * 0.15f)
+                    )
+                )
+                val ribbon2 = Path().apply {
+                    moveTo(0f, h * (0.42f - shift * 0.7f))
+                    cubicTo(w * 0.35f, h * (0.68f + shift), w * 0.72f, h * (0.18f - shift), w, h * (0.52f + shift * 0.5f))
+                    lineTo(w, h * (0.64f + shift * 0.5f))
+                    cubicTo(w * 0.70f, h * (0.30f - shift), w * 0.32f, h * (0.80f + shift), 0f, h * (0.54f - shift * 0.7f))
+                    close()
+                }
+                drawPath(
+                    path = ribbon2,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color(0x44818CF8), Color(0x552DD4BF), Color(0x3338BDF8))
                     )
                 )
             }

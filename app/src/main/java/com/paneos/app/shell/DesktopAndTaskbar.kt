@@ -187,7 +187,13 @@ fun DesktopIconGrid(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)
                 ) {
-                    PaneIconView(icon = item.icon, size = iconSize.iconDp.dp, tint = Color.White)
+                    if (item.customIcon != null) {
+                        Box(modifier = Modifier.size(iconSize.iconDp.dp), contentAlignment = Alignment.Center) {
+                            item.customIcon.invoke()
+                        }
+                    } else {
+                        PaneIconView(icon = item.icon, size = iconSize.iconDp.dp, tint = Color.White)
+                    }
                     Text(
                         text = item.label,
                         style = PaneTheme.typography.caption,
@@ -205,7 +211,13 @@ fun DesktopIconGrid(
                         .background(colors.flyoutBackground)
                         .border(PaneTokens.Sizes.borderStroke, colors.borderSubtle, PaneTokens.Shapes.menu)
                 ) {
-                    listOf("Open", "Cut", "Copy", "Rename", "Delete", "Pin to Start", "Properties").forEach { act ->
+                    val actions = buildList {
+                        add("Open")
+                        add("Pin to Start")
+                        add("Pin to taskbar")
+                        if (item.nodePath != null || item.id.startsWith("pin:")) add("Delete") else add("Properties")
+                    }
+                    actions.forEach { act ->
                         PaneMenuRow(label = act, onClick = {
                             showItemMenu = false
                             onItemAction(item, act)

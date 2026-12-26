@@ -1,6 +1,12 @@
 package com.paneos.app.apps
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
@@ -228,46 +234,247 @@ class OfficeLiteApp : PaneApp {
     }
 }
 
-// 4. BROWSER (with real WebView when online)
-class BrowserApp(private val vfs: VirtualFileSystem) : PaneApp {
+// 4. BROWSER (with real WebView when online: tabs, back/forward, downloads, install as app)
+private data class BrowserTabState(
+    val id: Int,
+    val title: String = "New Tab",
+    val url: String = "https://example.com",
+    val pendingLoadUrl: String? = "https://example.com",
+    val loadTrigger: Int = 1,
+    val canGoBack: Boolean = false,
+    val canGoForward: Boolean = false
+)
+
+class WebSitePaneApp(
+    override val id: String,
+    override val title: String,
+    val startUrl: String,
+    accentHex: Long = 0xFF0078D4L
+) : PaneApp {
+    private val badgeColor = Color(accentHex)
+    override val icon: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(PaneTokens.Shapes.button)
+                .background(badgeColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = title.take(1).uppercase(),
+                style = PaneTheme.typography.caption,
+                color = Color.White
+            )
+        }
+    }
+    override val defaultSize = DpSize(760.dp, 460.dp)
+    override val minimumSize = DpSize(400.dp, 280.dp)
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override val content: @Composable (String) -> Unit = {
+        var webViewRef by remember { mutableStateOf<WebView?>(null) }
+        var currentUrl by remember { mutableStateOf(startUrl) }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PaneTextButton("←", onClick = { if (webViewRef?.canGoBack() == true) webViewRef?.goBack() })
+                PaneTextButton("↻", onClick = { webViewRef?.reload() })
+                Text(currentUrl, style = PaneTheme.typography.caption, color = PaneTheme.colors.textSecondary, modifier = Modifier.weight(1f), maxLines = 1)
+            }
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                if (!url.isNullOrBlank()) currentUrl = url
+                            }
+                        }
+                        loadUrl(startUrl)
+                        webViewRef = this
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        }
+    }
+}
+
+class BrowserApp(
+    private val vfs: VirtualFileSystem,
+    private val onInstallWebApp: (name: String, url: String) -> Unit = { _, _ -> }
+) : PaneApp {
     override val id = "browser"
     override val title = "Browser"
     override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Browser, size = 20.dp) }
     override val defaultSize = DpSize(780.dp, 460.dp)
     override val minimumSize = DpSize(440.dp, 300.dp)
 
+    private var nextUrlOverride: String? = null
+    fun openUrl(url: String) {
+        nextUrlOverride = url
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override val content: @Composable (String) -> Unit = {
-        var address by remember { mutableStateOf("https://example.com") }
-        var loadedUrl by remember { mutableStateOf("https://example.com") }
+        val initial = nextUrlOverride?.also { nextUrlOverride = null } ?: "https://example.com"
+        var nextTabId by remember { mutableIntStateOf(2) }
+        val tabs = remember { mutableStateListOf(BrowserTabState(id = 1, title = "example.com", url = initial, pendingLoadUrl = initial, loadTrigger = 1)) }
+        var activeTabId by remember { mutableIntStateOf(1) }
+        val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+        var address by remember(activeTabId, activeTab.url) { mutableStateOf(activeTab.url) }
+        var statusMsg by remember { mutableStateOf<String?>(null) }
+        val webViews = remember { mutableMapOf<Int, WebView>() }
         val bookmarks = remember { listOf("https://example.com", "https://wikipedia.org") }
 
+        fun updateTab(tabId: Int, block: (BrowserTabState) -> BrowserTabState) {
+            val idx = tabs.indexOfFirst { it.id == tabId }
+            if (idx >= 0) tabs[idx] = block(tabs[idx])
+        }
+
+        fun normalizeUrl(raw: String): String {
+            val t = raw.trim()
+            return if (t.startsWith("http://", true) || t.startsWith("https://", true)) t else "https://$t"
+        }
+
         Column(Modifier.fillMaxSize().padding(PaneTokens.Spacing.sm), verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
+            // Tab strip
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { tab ->
+                    val selected = tab.id == activeTab.id
+                    Row(
+                        modifier = Modifier
+                            .clip(PaneTokens.Shapes.button)
+                            .background(if (selected) PaneTheme.colors.accentSubtle else PaneTheme.colors.cardSecondary)
+                            .border(1.dp, if (selected) PaneTheme.colors.accent else PaneTheme.colors.borderSubtle, PaneTokens.Shapes.button)
+                            .clickable { activeTabId = tab.id }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(tab.title.take(16), style = PaneTheme.typography.caption, maxLines = 1)
+                        if (tabs.size > 1) {
+                            Text(
+                                "×",
+                                style = PaneTheme.typography.caption,
+                                color = PaneTheme.colors.textSecondary,
+                                modifier = Modifier.clickable {
+                                    webViews.remove(tab.id)?.destroy()
+                                    tabs.removeAll { it.id == tab.id }
+                                    if (activeTabId == tab.id) activeTabId = tabs.first().id
+                                }
+                            )
+                        }
+                    }
+                }
+                PaneTextButton("+", onClick = {
+                    val newId = nextTabId++
+                    tabs.add(BrowserTabState(id = newId, title = "New Tab", url = "https://example.com", pendingLoadUrl = "https://example.com", loadTrigger = 1))
+                    activeTabId = newId
+                })
+            }
+
+            // Navigation & address bar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                PaneTextButton("←", enabled = activeTab.canGoBack, onClick = { webViews[activeTab.id]?.goBack() })
+                PaneTextButton("→", enabled = activeTab.canGoForward, onClick = { webViews[activeTab.id]?.goForward() })
+                PaneTextButton("↻", onClick = { webViews[activeTab.id]?.reload() })
                 PaneTextBox(address, { address = it }, placeholder = "Enter URL…", modifier = Modifier.weight(1f))
                 PaneTextButton("Go", variant = PaneButtonVariant.Accent, onClick = {
-                    loadedUrl = if (address.startsWith("http")) address else "https://$address"
+                    val target = normalizeUrl(address)
+                    address = target
+                    updateTab(activeTab.id) { it.copy(url = target, pendingLoadUrl = target, loadTrigger = it.loadTrigger + 1) }
+                })
+                PaneTextButton("Install app", onClick = {
+                    val cleanName = activeTab.title.ifBlank { Uri.parse(activeTab.url).host ?: "Web App" }.take(20)
+                    onInstallWebApp(cleanName, activeTab.url)
+                    statusMsg = "Installed \"$cleanName\" as a PaneOS app!"
                 })
                 PaneTextButton("Save link", onClick = {
-                    vfs.createOrUpdateFile("C:/Downloads", "Bookmark.url.txt", loadedUrl)
+                    vfs.createOrUpdateFile("C:/Downloads", "Bookmark.url.txt", activeTab.url)
+                    statusMsg = "Saved bookmark to C:/Downloads"
                 })
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 bookmarks.forEach { bm ->
-                    PaneTextButton(bm.removePrefix("https://"), onClick = { address = bm; loadedUrl = bm })
+                    PaneTextButton(bm.removePrefix("https://"), onClick = {
+                        address = bm
+                        updateTab(activeTab.id) { it.copy(url = bm, pendingLoadUrl = bm, loadTrigger = it.loadTrigger + 1) }
+                    })
+                }
+                statusMsg?.let { msg ->
+                    Spacer(Modifier.weight(1f))
+                    Text(msg, style = PaneTheme.typography.caption, color = PaneTheme.colors.accent, maxLines = 1)
                 }
             }
+
             Box(Modifier.weight(1f).fillMaxWidth().clip(PaneTokens.Shapes.button).border(1.dp, PaneTheme.colors.borderSubtle, PaneTokens.Shapes.button)) {
+                val tabId = activeTab.id
+                val trigger = activeTab.loadTrigger
                 AndroidView(
+                    key = { tabId },
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            tag = 0
                             settings.javaScriptEnabled = true
-                            webViewClient = WebViewClient()
-                            loadUrl(loadedUrl)
+                            settings.domStorageEnabled = true
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (view != null) {
+                                        val finalUrl = url ?: view.url ?: return
+                                        val host = runCatching { Uri.parse(finalUrl).host }.getOrNull() ?: "Page"
+                                        updateTab(tabId) {
+                                            it.copy(
+                                                url = finalUrl,
+                                                title = view.title?.ifBlank { host } ?: host,
+                                                canGoBack = view.canGoBack(),
+                                                canGoForward = view.canGoForward()
+                                            )
+                                        }
+                                        if (activeTabId == tabId) address = finalUrl
+                                    }
+                                }
+                            }
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onReceivedTitle(view: WebView?, title: String?) {
+                                    if (!title.isNullOrBlank()) {
+                                        updateTab(tabId) { it.copy(title = title) }
+                                    }
+                                }
+                            }
+                            setDownloadListener { dlUrl, userAgent, contentDisposition, mimetype, _ ->
+                                val fileName = URLUtil.guessFileName(dlUrl, contentDisposition, mimetype)
+                                runCatching {
+                                    val req = DownloadManager.Request(Uri.parse(dlUrl))
+                                        .setTitle(fileName)
+                                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                                    val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                    dm.enqueue(req)
+                                    vfs.createOrUpdateFile("C:/Downloads", "$fileName.url.txt", dlUrl)
+                                    statusMsg = "Downloading $fileName"
+                                }.onFailure {
+                                    statusMsg = "Download failed: ${it.message}"
+                                }
+                            }
+                            webViews[tabId] = this
+                            val initialUrl = tabs.firstOrNull { it.id == tabId }?.pendingLoadUrl ?: "https://example.com"
+                            tag = tabs.firstOrNull { it.id == tabId }?.loadTrigger ?: 1
+                            loadUrl(initialUrl)
                         }
                     },
                     update = { webView ->
-                        if (webView.url != loadedUrl) webView.loadUrl(loadedUrl)
+                        val tabState = tabs.firstOrNull { it.id == tabId } ?: return@AndroidView
+                        val lastTrigger = (webView.tag as? Int) ?: 0
+                        if (trigger != lastTrigger && tabState.pendingLoadUrl != null) {
+                            webView.tag = trigger
+                            webView.loadUrl(tabState.pendingLoadUrl)
+                        }
                     },
                     modifier = Modifier.fillMaxSize()
                 )

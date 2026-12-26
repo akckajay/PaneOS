@@ -4,6 +4,14 @@
     <!-- Normal install-time permission (no prompt) used only by Browser WebView when online -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Required on Android 11+ to list installed launchable apps in Start -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".PaneOsApplication"
         android:allowBackup="true"

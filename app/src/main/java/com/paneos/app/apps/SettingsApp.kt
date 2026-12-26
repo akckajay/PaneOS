@@ -252,10 +252,23 @@ private fun SettingsContent(
                         PaneDropdown(
                             items = PaneWallpaperStyle.entries,
                             selectedItem = settings.wallpaper,
-                            onItemSelected = { wp -> onUpdate { it.copy(wallpaper = wp) } },
+                            onItemSelected = { wp -> onUpdate { it.copy(wallpaper = wp, customWallpaperUri = null) } },
                             itemLabel = { it.label },
                             modifier = Modifier.width(240.dp)
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PaneTextButton(
+                                text = "Choose photo from phone",
+                                variant = PaneButtonVariant.Accent,
+                                onClick = onPickPhotoWallpaper
+                            )
+                            if (!settings.customWallpaperUri.isNullOrBlank()) {
+                                PaneTextButton(
+                                    text = "Use built-in",
+                                    onClick = { onUpdate { it.copy(customWallpaperUri = null) } }
+                                )
+                            }
+                        }
                     }
 
                     SettingCard("Taskbar & Start", "Position, alignment, size, and Start sections") {

@@ -50,11 +50,15 @@ fun PaneOsDesktopShell(
     windowManager: PaneWindowManager,
     cursorController: CursorController,
     allApps: Map<String, PaneApp>,
+    androidApps: List<PaneApp> = emptyList(),
+    onLaunchExternalApp: (String) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
     onUpdateSettings: ((PaneOsSettings) -> PaneOsSettings) -> Unit,
     onPowerAction: (PowerAction) -> Unit,
     onOpenSettingsCategory: (String) -> Unit
 ) {
     val colors = PaneTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
     val wUnits = metrics.logicalWidth.value
     val hUnits = metrics.logicalHeight.value
@@ -76,9 +80,37 @@ fun PaneOsDesktopShell(
     var showTutorial by remember(settings.showMouseTutorialOnStartup) { mutableStateOf(settings.showMouseTutorialOnStartup) }
     var desktopContextPos by remember { mutableStateOf<Offset?>(null) }
 
+    val pinPrefs = remember { context.getSharedPreferences("paneos_pins", android.content.Context.MODE_PRIVATE) }
     val pinnedApps = remember {
-        mutableStateListOf("explorer", "browser", "notepad", "terminal", "calculator", "paint", "settings", "games")
+        val saved = pinPrefs.getString("taskbar_pins", null)
+        val initial = if (!saved.isNullOrBlank()) saved.split("|").filter { it.isNotBlank() }
+        else listOf("explorer", "browser", "notepad", "terminal", "calculator", "paint", "settings", "games")
+        mutableStateListOf<String>().apply { addAll(initial) }
     }
+    val pinnedDesktopIds = remember {
+        val saved = pinPrefs.getString("desktop_pins", null)
+        val initial = if (!saved.isNullOrBlank()) saved.split("|").filter { it.isNotBlank() } else emptyList()
+        mutableStateListOf<String>().apply { addAll(initial) }
+    }
+    fun persistPins() {
+        pinPrefs.edit()
+            .putString("taskbar_pins", pinnedApps.joinToString("|"))
+            .putString("desktop_pins", pinnedDesktopIds.joinToString("|"))
+            .apply()
+    }
+
+    val combinedAppsMap = remember(allApps, androidApps) {
+        allApps + androidApps.associateBy { it.id }
+    }
+    fun launchApp(app: PaneApp) {
+        PaneSoundPlayer.playClick(settings.startupSounds)
+        if (app.id.startsWith("android:")) {
+            onLaunchExternalApp(app.id)
+        } else {
+            windowManager.openApp(app, workArea)
+        }
+    }
+
     val recentSearches = remember { mutableStateListOf<String>() }
     val notifications = remember {
         mutableStateListOf(
@@ -86,7 +118,7 @@ fun PaneOsDesktopShell(
         )
     }
 
-    val desktopItems = remember(vfs.nodes.toList()) {
+    val desktopItems = remember(vfs.nodes.toList(), pinnedDesktopIds.toList(), combinedAppsMap) {
         val base = mutableListOf(
             DesktopItem("this_pc", "This PC", PaneIcon.ThisPc, "explorer", 0, 0),
             DesktopItem("recycle", "Recycle Bin", PaneIcon.RecycleBin, "recycle_bin", 0, 1),
@@ -102,6 +134,22 @@ fun PaneOsDesktopShell(
                     gridCol = 1 + (i / 4),
                     gridRow = i % 4,
                     nodePath = node.fullPath
+                )
+            )
+        }
+        val offsetBase = base.size
+        pinnedDesktopIds.forEachIndexed { idx, appId ->
+            val app = combinedAppsMap[appId] ?: return@forEachIndexed
+            val slot = offsetBase + idx
+            base.add(
+                DesktopItem(
+                    id = "pin:$appId",
+                    label = app.title,
+                    icon = PaneIcon.Start,
+                    appId = appId,
+                    gridCol = slot / 4,
+                    gridRow = slot % 4,
+                    customIcon = app.icon
                 )
             )
         }
@@ -121,7 +169,11 @@ fun PaneOsDesktopShell(
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Wallpaper
-        PaneWallpaperCanvas(style = currentDesktopWallpaper)
+        PaneWallpaperCanvas(
+            style = currentDesktopWallpaper,
+            customWallpaperUri = settings.customWallpaperUri,
+            reducedMotion = settings.reducedMotion
+        )
 
         // Work Area (Desktop + Windows + Panels)
         Box(
@@ -251,22 +303,36 @@ fun PaneOsDesktopShell(
                     pinnedAppIds = pinnedApps,
                     recentFiles = vfs.recentFiles(),
                     allApps = allApps.values.toList(),
+                    androidApps = androidApps,
                     onDismiss = { activePanel = ActivePanel.None },
-                    onOpenApp = { app ->
-                        PaneSoundPlayer.playClick(settings.startupSounds)
-                        windowManager.openApp(app, workArea)
-                    },
+                    onOpenApp = ::launchApp,
                     onOpenSearch = { q ->
                         searchInitialQuery = q
                         activePanel = ActivePanel.Search
                     },
-                    onPowerAction = onPowerAction
+                    onPowerAction = onPowerAction,
+                    onPinToTaskbar = { app ->
+                        if (app.id !in pinnedApps) {
+                            pinnedApps.add(app.id)
+                            persistPins()
+                        }
+                    },
+                    onPinToDesktop = { app ->
+                        if (app.id !in pinnedDesktopIds) {
+                            pinnedDesktopIds.add(app.id)
+                            persistPins()
+                        }
+                    },
+                    onTogglePinStart = { app ->
+                        if (app.id in pinnedApps) pinnedApps.remove(app.id) else pinnedApps.add(app.id)
+                        persistPins()
+                    }
                 )
                 SearchPanel(
                     visible = activePanel == ActivePanel.Search,
                     initialQuery = searchInitialQuery,
                     recentSearches = recentSearches,
-                    allApps = allApps.values.toList(),
+                    allApps = allApps.values.toList() + androidApps,
                     settingEntries = listOf(
                         "Display & scale" to "System",
                         "Theme & Accent" to "Personalisation",
@@ -277,9 +343,18 @@ fun PaneOsDesktopShell(
                     ),
                     files = vfs.nodes.filter { !it.isTrashed },
                     onDismiss = { activePanel = ActivePanel.None },
-                    onOpenApp = { app -> windowManager.openApp(app, workArea) },
+                    onOpenApp = ::launchApp,
                     onOpenSettingCategory = { cat -> onOpenSettingsCategory(cat) },
-                    onRecordSearch = { term -> if (term.isNotBlank() && term !in recentSearches) recentSearches.add(0, term) }
+                    onRecordSearch = { term -> if (term.isNotBlank() && term !in recentSearches) recentSearches.add(0, term) },
+                    onOpenUrl = onOpenUrl,
+                    onSetDarkTheme = { dark ->
+                        onUpdateSettings {
+                            val nextWp = if (dark && !it.wallpaper.isDark) com.paneos.app.theme.PaneWallpaperStyle.DarkCobalt
+                            else if (!dark && it.wallpaper.isDark) com.paneos.app.theme.PaneWallpaperStyle.LightBloom
+                            else it.wallpaper
+                            it.copy(darkTheme = dark, wallpaper = nextWp)
+                        }
+                    }
                 )
             }
 
@@ -328,7 +403,7 @@ fun PaneOsDesktopShell(
             alignment = settings.taskbarAlignment,
             compact = settings.taskbarCompact,
             pinnedAppIds = pinnedApps,
-            allApps = allApps,
+            allApps = combinedAppsMap,
             windowManager = windowManager,
             notificationCount = notifications.size,
             onStartClick = { activePanel = if (activePanel == ActivePanel.Start) ActivePanel.None else ActivePanel.Start },
@@ -341,11 +416,11 @@ fun PaneOsDesktopShell(
             onQuickSettingsClick = { activePanel = if (activePanel == ActivePanel.QuickSettings) ActivePanel.None else ActivePanel.QuickSettings },
             onNotificationsClick = { activePanel = if (activePanel == ActivePanel.Notifications) ActivePanel.None else ActivePanel.Notifications },
             onShowDesktopClick = { windowManager.minimiseAll() },
-            onTogglePin = { id -> if (id in pinnedApps) pinnedApps.remove(id) else pinnedApps.add(id) },
-            onOpenApp = { app ->
-                PaneSoundPlayer.playClick(settings.startupSounds)
-                windowManager.openApp(app, workArea)
+            onTogglePin = { id ->
+                if (id in pinnedApps) pinnedApps.remove(id) else pinnedApps.add(id)
+                persistPins()
             },
+            onOpenApp = ::launchApp,
             modifier = Modifier.align(tbAlign)
         )
 

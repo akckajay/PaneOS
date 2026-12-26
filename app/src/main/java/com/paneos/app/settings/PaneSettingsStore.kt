@@ -50,7 +50,8 @@ data class PaneOsSettings(
     val region: String = "India",
     val keyboardLayout: String = "English (US)",
     val gameMode: Boolean = true,
-    val activityHistory: Boolean = true
+    val activityHistory: Boolean = true,
+    val customWallpaperUri: String? = null
 )
 
 class PaneSettingsRepository(private val context: Context) {
@@ -58,6 +59,7 @@ class PaneSettingsRepository(private val context: Context) {
         val DARK = booleanPreferencesKey("dark_theme")
         val ACCENT = intPreferencesKey("accent_argb")
         val WALLPAPER = stringPreferencesKey("wallpaper")
+        val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val TEXT_SCALE = floatPreferencesKey("text_scale")
         val TB_POS = stringPreferencesKey("tb_pos")
@@ -117,7 +119,8 @@ class PaneSettingsRepository(private val context: Context) {
             region = p[K.REGION] ?: "India",
             keyboardLayout = p[K.KEYBOARD] ?: "English (US)",
             gameMode = p[K.GAME_MODE] ?: true,
-            activityHistory = p[K.ACTIVITY_HIST] ?: true
+            activityHistory = p[K.ACTIVITY_HIST] ?: true,
+            customWallpaperUri = p[K.CUSTOM_WALLPAPER_URI]
         )
     }
 
@@ -151,12 +154,18 @@ class PaneSettingsRepository(private val context: Context) {
                 region = p[K.REGION] ?: "India",
                 keyboardLayout = p[K.KEYBOARD] ?: "English (US)",
                 gameMode = p[K.GAME_MODE] ?: true,
-                activityHistory = p[K.ACTIVITY_HIST] ?: true
+                activityHistory = p[K.ACTIVITY_HIST] ?: true,
+                customWallpaperUri = p[K.CUSTOM_WALLPAPER_URI]
             )
             val next = block(current)
             p[K.DARK] = next.darkTheme
             p[K.ACCENT] = next.accentColor.toArgb()
             p[K.WALLPAPER] = next.wallpaper.name
+            if (next.customWallpaperUri.isNullOrBlank()) {
+                p.remove(K.CUSTOM_WALLPAPER_URI)
+            } else {
+                p[K.CUSTOM_WALLPAPER_URI] = next.customWallpaperUri
+            }
             p[K.REDUCED_MOTION] = next.reducedMotion
             p[K.TEXT_SCALE] = next.textScale
             p[K.TB_POS] = next.taskbarPosition.name

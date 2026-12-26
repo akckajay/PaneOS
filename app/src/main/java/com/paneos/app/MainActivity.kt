@@ -1,6 +1,8 @@
 package com.paneos.app
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -9,11 +11,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -27,17 +37,21 @@ import com.paneos.app.apps.ClockApp
 import com.paneos.app.apps.EverydaySuiteApp
 import com.paneos.app.apps.FileExplorerApp
 import com.paneos.app.apps.GamesHubApp
+import com.paneos.app.apps.MediaViewerApp
 import com.paneos.app.apps.NotepadApp
 import com.paneos.app.apps.OfficeLiteApp
 import com.paneos.app.apps.PaintApp
 import com.paneos.app.apps.PaneApp
+import com.paneos.app.apps.PdfViewerApp
 import com.paneos.app.apps.PhotosApp
+import com.paneos.app.apps.PptxViewerApp
 import com.paneos.app.apps.RecycleBinApp
 import com.paneos.app.apps.SettingsApp
 import com.paneos.app.apps.StickyNotesApp
 import com.paneos.app.apps.SystemToolsApp
 import com.paneos.app.apps.TaskManagerApp
 import com.paneos.app.apps.TerminalApp
+import com.paneos.app.apps.WebSitePaneApp
 import com.paneos.app.filesystem.VirtualFileSystem
 import com.paneos.app.settings.PaneOsSettings
 import com.paneos.app.settings.PaneSettingsRepository
@@ -102,18 +116,59 @@ class MainActivity : ComponentActivity() {
     private var lastTapUpTime = 0L
     private var pendingSettingsCategory by mutableStateOf("Home")
     private var sessionStage by mutableStateOf(SessionStage.Booting)
+    private var currentMediaUri by mutableStateOf<Uri?>(null)
+    private var currentPdfUri by mutableStateOf<Uri?>(null)
+    private var currentPptxUri by mutableStateOf<Uri?>(null)
+    private var appsMapState by mutableStateOf<Map<String, PaneApp>>(emptyMap())
+    private var androidAppsState by mutableStateOf<List<PaneApp>>(emptyList())
+    private lateinit var browserApp: BrowserApp
 
     private val pickFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vfs.addPhoneFolder(uri)
     }
 
+    private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            viewModel.updateSettings { it.copy(customWallpaperUri = uri.toString()) }
+        }
+    }
+
     private val pickFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
-                startActivity(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, contentResolver.getType(uri) ?: "*/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            openUriInPaneOs(uri, contentResolver.getType(uri) ?: "*/*", uri.lastPathSegment ?: "")
+        }
+    }
+
+    private fun openUriInPaneOs(uri: Uri, mimeType: String, name: String) {
+        val lowerName = name.lowercase()
+        val rect = Rect(0f, 0f, logicalWidth, 528f)
+        when {
+            mimeType.startsWith("video/") || mimeType.startsWith("audio/") ||
+                lowerName.endsWith(".mp4") || lowerName.endsWith(".mkv") || lowerName.endsWith(".mp3") || lowerName.endsWith(".wav") -> {
+                currentMediaUri = uri
+                appsMapState["media_viewer"]?.let { windowManager.openApp(it, rect, allowMultiple = false) }
+            }
+            mimeType == "application/pdf" || lowerName.endsWith(".pdf") -> {
+                currentPdfUri = uri
+                appsMapState["pdf_viewer"]?.let { windowManager.openApp(it, rect, allowMultiple = false) }
+            }
+            mimeType.contains("presentationml") || lowerName.endsWith(".pptx") -> {
+                currentPptxUri = uri
+                appsMapState["pptx_viewer"]?.let { windowManager.openApp(it, rect, allowMultiple = false) }
+            }
+            else -> {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mimeType)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    })
+                }
             }
         }
     }
@@ -126,6 +181,8 @@ class MainActivity : ComponentActivity() {
         windowManager = PaneWindowManager(this)
 
         val appsMap = buildAppsMap()
+        appsMapState = appsMap
+        androidAppsState = loadAndroidApps()
         windowManager.restoreState(appsMap.keys)
 
         setContent {
@@ -184,11 +241,22 @@ class MainActivity : ComponentActivity() {
                             vfs = vfs,
                             windowManager = windowManager,
                             cursorController = cursorController,
-                            allApps = appsMap,
+                            allApps = appsMapState,
+                            androidApps = androidAppsState,
+                            onLaunchExternalApp = { appId ->
+                                val pkg = appId.removePrefix("android:")
+                                runCatching {
+                                    packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                                }
+                            },
+                            onOpenUrl = { url ->
+                                browserApp.openUrl(url)
+                                windowManager.openApp(browserApp, Rect(0f, 0f, logicalWidth, 528f))
+                            },
                             onUpdateSettings = viewModel::updateSettings,
                             onOpenSettingsCategory = { cat ->
                                 pendingSettingsCategory = cat
-                                appsMap["settings"]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f), allowMultiple = false) }
+                                appsMapState["settings"]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f), allowMultiple = false) }
                             },
                             onPowerAction = { action ->
                                 when (action) {
@@ -205,6 +273,59 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun loadAndroidApps(): List<PaneApp> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = runCatching { packageManager.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
+        return resolved
+            .filter { it.activityInfo.packageName != packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .mapNotNull { info ->
+                val pkg = info.activityInfo.packageName
+                val label = info.loadLabel(packageManager)?.toString()?.ifBlank { pkg } ?: pkg
+                val bmp = runCatching { info.loadIcon(packageManager).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+                object : PaneApp {
+                    override val id = "android:$pkg"
+                    override val title = label
+                    override val icon: @Composable () -> Unit = {
+                        if (bmp != null) {
+                            Image(bitmap = bmp, contentDescription = label, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                    override val defaultSize = DpSize(640.dp, 400.dp)
+                    override val minimumSize = DpSize(360.dp, 240.dp)
+                    override val content: @Composable (String) -> Unit = {}
+                }
+            }
+            .sortedBy { it.title.lowercase() }
+    }
+
+    private fun loadWebApps(): List<WebSitePaneApp> {
+        val prefs = getSharedPreferences("paneos_webapps", Context.MODE_PRIVATE)
+        val raw = prefs.getString("items", null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        val palette = listOf(0xFF0078D4L, 0xFF107C10L, 0xFFD83B01L, 0xFF881798L, 0xFF008272L)
+        return raw.lines().mapIndexedNotNull { idx, line ->
+            val parts = line.split("\t")
+            if (parts.size < 3) return@mapIndexedNotNull null
+            WebSitePaneApp(
+                id = parts[0],
+                title = parts[1],
+                startUrl = parts[2],
+                accentHex = palette[idx % palette.size]
+            )
+        }
+    }
+
+    private fun installWebApp(name: String, url: String) {
+        val id = "web:${url.hashCode()}"
+        val prefs = getSharedPreferences("paneos_webapps", Context.MODE_PRIVATE)
+        val existing = prefs.getString("items", "").orEmpty().lines().filter { it.isNotBlank() && !it.startsWith("$id\t") }
+        val updated = (existing + "$id\t${name.replace("\t", " ")}\t$url").joinToString("\n")
+        prefs.edit().putString("items", updated).apply()
+        val webApp = WebSitePaneApp(id = id, title = name, startUrl = url)
+        appsMapState = appsMapState + (id to webApp)
+    }
+
     private fun buildAppsMap(): Map<String, PaneApp> {
         lateinit var map: Map<String, PaneApp>
         val explorer = FileExplorerApp(
@@ -213,15 +334,10 @@ class MainActivity : ComponentActivity() {
             onRequestPickPhoneFile = { pickFileLauncher.launch(arrayOf("*/*")) },
             onOpenVirtualFile = { node ->
                 val targetId = if (node.mimeType.startsWith("image")) "photos" else "notepad"
-                map[targetId]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f)) }
+                appsMapState[targetId]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f)) }
             },
             onOpenPhoneItem = { item ->
-                runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(item.uri, item.mimeType)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    })
-                }
+                openUriInPaneOs(item.uri, item.mimeType, item.name)
             }
         )
         val settingsApp = SettingsApp(
@@ -232,8 +348,10 @@ class MainActivity : ComponentActivity() {
                 vfs.resetToDefault()
                 sessionStage = SessionStage.FirstRunSetup
             },
-            initialCategoryProvider = { pendingSettingsCategory }
+            initialCategoryProvider = { pendingSettingsCategory },
+            onPickPhotoWallpaper = { pickWallpaperLauncher.launch(arrayOf("image/*")) }
         )
+        browserApp = BrowserApp(vfs = vfs, onInstallWebApp = ::installWebApp)
         val list = listOf(
             explorer,
             RecycleBinApp(vfs),
@@ -241,7 +359,7 @@ class MainActivity : ComponentActivity() {
             settingsApp,
             CalculatorApp(),
             PaintApp(vfs),
-            PhotosApp { wp -> viewModel.updateSettings { it.copy(wallpaper = wp, darkTheme = wp.isDark) } },
+            PhotosApp { wp -> viewModel.updateSettings { it.copy(wallpaper = wp, darkTheme = wp.isDark, customWallpaperUri = null) } },
             ClockApp(),
             TerminalApp(
                 vfs = vfs,
@@ -252,14 +370,17 @@ class MainActivity : ComponentActivity() {
             SystemToolsApp(),
             StickyNotesApp(vfs),
             OfficeLiteApp(),
-            BrowserApp(vfs),
+            browserApp,
+            MediaViewerApp { currentMediaUri },
+            PdfViewerApp { currentPdfUri },
+            PptxViewerApp { currentPptxUri },
             EverydaySuiteApp(
                 vfs = vfs,
-                onOpenAppById = { id -> map[id]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f)) } },
+                onOpenAppById = { id -> appsMapState[id]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f)) } },
                 onOpenSettings = { settingsApp.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f), allowMultiple = false) } }
             ),
             GamesHubApp()
-        )
+        ) + loadWebApps()
         map = list.associateBy { it.id }
         return map
     }

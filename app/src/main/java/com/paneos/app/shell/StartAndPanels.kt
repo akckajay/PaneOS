@@ -113,10 +113,14 @@ fun StartMenuPanel(
     pinnedAppIds: List<String>,
     recentFiles: List<VirtualNode>,
     allApps: List<PaneApp>,
+    androidApps: List<PaneApp> = emptyList(),
     onDismiss: () -> Unit,
     onOpenApp: (PaneApp) -> Unit,
     onOpenSearch: (String) -> Unit,
-    onPowerAction: (PowerAction) -> Unit
+    onPowerAction: (PowerAction) -> Unit,
+    onPinToTaskbar: (PaneApp) -> Unit = {},
+    onPinToDesktop: (PaneApp) -> Unit = {},
+    onTogglePinStart: (PaneApp) -> Unit = {}
 ) {
     val colors = PaneTheme.colors
     var query by remember { mutableStateOf("") }
@@ -169,10 +173,17 @@ fun StartMenuPanel(
                         verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
                     ) {
                         pinned.forEach { app ->
-                            StartAppTile(app = app, onClick = {
-                                onDismiss()
-                                onOpenApp(app)
-                            })
+                            StartAppTile(
+                                app = app,
+                                isPinned = app.id in pinnedAppIds,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenApp(app)
+                                },
+                                onTogglePinStart = { onTogglePinStart(app) },
+                                onPinToTaskbar = { onPinToTaskbar(app) },
+                                onPinToDesktop = { onPinToDesktop(app) }
+                            )
                         }
                     }
                 }
@@ -223,32 +234,86 @@ fun StartMenuPanel(
                                 verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
                             ) {
                                 allApps.sortedBy { it.title }.forEach { app ->
-                                    StartAppTile(app = app, onClick = {
-                                        onDismiss()
-                                        onOpenApp(app)
-                                    })
+                                    StartAppTile(
+                                        app = app,
+                                        isPinned = app.id in pinnedAppIds,
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenApp(app)
+                                        },
+                                        onTogglePinStart = { onTogglePinStart(app) },
+                                        onPinToTaskbar = { onPinToTaskbar(app) },
+                                        onPinToDesktop = { onPinToDesktop(app) }
+                                    )
                                 }
                             }
                         }
                         StartAllViewMode.List, StartAllViewMode.Categories -> {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 allApps.sortedBy { it.title }.forEach { app ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(PaneTokens.Sizes.menuRowHeight)
-                                            .clip(PaneTokens.Shapes.listHighlight)
-                                            .clickable {
-                                                onDismiss()
-                                                onOpenApp(app)
-                                            }
-                                            .padding(horizontal = PaneTokens.Spacing.sm),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md)
-                                    ) {
-                                        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { app.icon() }
-                                        Text(app.title, style = PaneTheme.typography.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                                    StartAppRow(
+                                        app = app,
+                                        isPinned = app.id in pinnedAppIds,
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenApp(app)
+                                        },
+                                        onTogglePinStart = { onTogglePinStart(app) },
+                                        onPinToTaskbar = { onPinToTaskbar(app) },
+                                        onPinToDesktop = { onPinToDesktop(app) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (androidApps.isNotEmpty()) {
+                    Text(
+                        "Android apps (${androidApps.size})",
+                        style = PaneTheme.typography.bodySemibold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        "Long-press an app to pin to Start, taskbar, or desktop.",
+                        style = PaneTheme.typography.caption,
+                        color = colors.textSecondary
+                    )
+                    when (allViewMode) {
+                        StartAllViewMode.Grid -> {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)
+                            ) {
+                                androidApps.forEach { app ->
+                                    StartAppTile(
+                                        app = app,
+                                        isPinned = app.id in pinnedAppIds,
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenApp(app)
+                                        },
+                                        onTogglePinStart = { onTogglePinStart(app) },
+                                        onPinToTaskbar = { onPinToTaskbar(app) },
+                                        onPinToDesktop = { onPinToDesktop(app) }
+                                    )
+                                }
+                            }
+                        }
+                        StartAllViewMode.List, StartAllViewMode.Categories -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                androidApps.forEach { app ->
+                                    StartAppRow(
+                                        app = app,
+                                        isPinned = app.id in pinnedAppIds,
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenApp(app)
+                                        },
+                                        onTogglePinStart = { onTogglePinStart(app) },
+                                        onPinToTaskbar = { onPinToTaskbar(app) },
+                                        onPinToDesktop = { onPinToDesktop(app) }
+                                    )
                                 }
                             }
                         }
@@ -307,30 +372,100 @@ fun StartMenuPanel(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StartAppTile(app: PaneApp, onClick: () -> Unit) {
+private fun StartAppTile(
+    app: PaneApp,
+    isPinned: Boolean = false,
+    onClick: () -> Unit,
+    onTogglePinStart: () -> Unit = {},
+    onPinToTaskbar: () -> Unit = {},
+    onPinToDesktop: () -> Unit = {}
+) {
     val colors = PaneTheme.colors
-    Column(
-        modifier = Modifier
-            .size(84.dp, 72.dp)
-            .clip(PaneTokens.Shapes.button)
-            .clickable(onClick = onClick)
-            .padding(PaneTokens.Spacing.xs),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-            app.icon()
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        Column(
+            modifier = Modifier
+                .size(84.dp, 72.dp)
+                .clip(PaneTokens.Shapes.button)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { showMenu = true }
+                )
+                .padding(PaneTokens.Spacing.xs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                app.icon()
+            }
+            Spacer(modifier = Modifier.height(PaneTokens.Spacing.xs))
+            Text(
+                text = app.title,
+                style = PaneTheme.typography.caption,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(modifier = Modifier.height(PaneTokens.Spacing.xs))
-        Text(
-            text = app.title,
-            style = PaneTheme.typography.caption,
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+            modifier = Modifier
+                .background(colors.flyoutBackground)
+                .border(PaneTokens.Sizes.borderStroke, colors.borderSubtle, PaneTokens.Shapes.menu)
+        ) {
+            PaneMenuRow("Open", onClick = { showMenu = false; onClick() })
+            PaneMenuRow(if (isPinned) "Unpin from Start" else "Pin to Start", onClick = { showMenu = false; onTogglePinStart() })
+            PaneMenuRow("Pin to taskbar", onClick = { showMenu = false; onPinToTaskbar() })
+            PaneMenuRow("Pin to desktop", onClick = { showMenu = false; onPinToDesktop() })
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StartAppRow(
+    app: PaneApp,
+    isPinned: Boolean = false,
+    onClick: () -> Unit,
+    onTogglePinStart: () -> Unit = {},
+    onPinToTaskbar: () -> Unit = {},
+    onPinToDesktop: () -> Unit = {}
+) {
+    val colors = PaneTheme.colors
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PaneTokens.Sizes.menuRowHeight)
+                .clip(PaneTokens.Shapes.listHighlight)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { showMenu = true }
+                )
+                .padding(horizontal = PaneTokens.Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.md)
+        ) {
+            Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { app.icon() }
+            Text(app.title, style = PaneTheme.typography.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(
+            expanded = showMenu,
+            onDismissRequest = { showMenu = false },
+            modifier = Modifier
+                .background(colors.flyoutBackground)
+                .border(PaneTokens.Sizes.borderStroke, colors.borderSubtle, PaneTokens.Shapes.menu)
+        ) {
+            PaneMenuRow("Open", onClick = { showMenu = false; onClick() })
+            PaneMenuRow(if (isPinned) "Unpin from Start" else "Pin to Start", onClick = { showMenu = false; onTogglePinStart() })
+            PaneMenuRow("Pin to taskbar", onClick = { showMenu = false; onPinToTaskbar() })
+            PaneMenuRow("Pin to desktop", onClick = { showMenu = false; onPinToDesktop() })
+        }
     }
 }
 
@@ -345,7 +480,9 @@ fun SearchPanel(
     onDismiss: () -> Unit,
     onOpenApp: (PaneApp) -> Unit,
     onOpenSettingCategory: (String) -> Unit,
-    onRecordSearch: (String) -> Unit
+    onRecordSearch: (String) -> Unit,
+    onOpenUrl: (String) -> Unit = {},
+    onSetDarkTheme: (Boolean) -> Unit = {}
 ) {
     val colors = PaneTheme.colors
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
@@ -364,7 +501,7 @@ fun SearchPanel(
             PaneTextBox(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "Type to search apps, settings, and files…",
+                placeholder = "Search apps, math (e.g. 12*4), URL, or dark/light theme…",
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(PaneTokens.Spacing.md))
@@ -374,6 +511,10 @@ fun SearchPanel(
                 verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)
             ) {
                 if (query.isBlank()) {
+                    Text("Quick commands", style = PaneTheme.typography.bodySemibold, color = colors.textSecondary)
+                    PaneMenuRow("Switch to Dark theme", trailingText = "Theme", onClick = { onDismiss(); onSetDarkTheme(true) })
+                    PaneMenuRow("Switch to Light theme", trailingText = "Theme", onClick = { onDismiss(); onSetDarkTheme(false) })
+                    Spacer(modifier = Modifier.height(PaneTokens.Spacing.xs))
                     Text("Recent searches", style = PaneTheme.typography.bodySemibold, color = colors.textSecondary)
                     if (recentSearches.isEmpty()) {
                         Text("No recent searches yet.", style = PaneTheme.typography.caption, color = colors.textSecondary)
@@ -383,12 +524,55 @@ fun SearchPanel(
                         }
                     }
                 } else {
-                    val q = query.trim().lowercase()
+                    val raw = query.trim()
+                    val q = raw.lowercase()
+                    val mathResult = remember(raw) { evalSimpleMath(raw) }
+                    val isUrl = raw.startsWith("http://", true) || raw.startsWith("https://", true) ||
+                        (raw.contains('.') && !raw.contains(' ') && raw.length >= 4)
+                    val showDarkCmd = "dark".startsWith(q) || q.contains("dark theme") || q == "theme"
+                    val showLightCmd = "light".startsWith(q) || q.contains("light theme") || q == "theme"
+
                     val matchedApps = allApps.filter { fuzzyMatch(q, it.title.lowercase()) }
                     val matchedSettings = settingEntries.filter { fuzzyMatch(q, it.first.lowercase()) }
                     val matchedFiles = files.filter { fuzzyMatch(q, it.name.lowercase()) }
 
-                    if (matchedApps.isEmpty() && matchedSettings.isEmpty() && matchedFiles.isEmpty()) {
+                    if (mathResult != null) {
+                        PaneMenuRow(
+                            label = "$raw = $mathResult",
+                            trailingText = "Math",
+                            onClick = { onRecordSearch(raw); query = mathResult }
+                        )
+                    }
+                    if (isUrl) {
+                        val normalized = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
+                        PaneMenuRow(
+                            label = "Open $normalized",
+                            trailingText = "URL",
+                            onClick = {
+                                onRecordSearch(raw)
+                                onDismiss()
+                                onOpenUrl(normalized)
+                            }
+                        )
+                    }
+                    if (showDarkCmd) {
+                        PaneMenuRow(
+                            label = "Switch to Dark theme",
+                            trailingText = "Command",
+                            onClick = { onRecordSearch(raw); onDismiss(); onSetDarkTheme(true) }
+                        )
+                    }
+                    if (showLightCmd) {
+                        PaneMenuRow(
+                            label = "Switch to Light theme",
+                            trailingText = "Command",
+                            onClick = { onRecordSearch(raw); onDismiss(); onSetDarkTheme(false) }
+                        )
+                    }
+
+                    if (mathResult == null && !isUrl && !showDarkCmd && !showLightCmd &&
+                        matchedApps.isEmpty() && matchedSettings.isEmpty() && matchedFiles.isEmpty()
+                    ) {
                         Text("No results for \"$query\". Try a shorter word.", style = PaneTheme.typography.body, color = colors.textSecondary)
                     } else {
                         matchedApps.forEach { app ->
@@ -429,6 +613,55 @@ fun SearchPanel(
             }
         }
     }
+}
+
+private fun evalSimpleMath(input: String): String? {
+    val clean = input.replace("×", "*").replace("÷", "/").replace(" ", "")
+    if (clean.isEmpty() || !clean.any { it in "+-*/^()" }) return null
+    if (!clean.all { it.isDigit() || it in ".+-*/^()" }) return null
+    return runCatching {
+        var pos = 0
+        fun peek(): Char? = if (pos < clean.length) clean[pos] else null
+        fun parseFactor(): Double {
+            if (peek() == '+') { pos++; return parseFactor() }
+            if (peek() == '-') { pos++; return -parseFactor() }
+            if (peek() == '(') {
+                pos++
+                val v = parseExpr()
+                if (peek() == ')') pos++ else error("paren")
+                return v
+            }
+            val start = pos
+            while (peek()?.let { it.isDigit() || it == '.' } == true) pos++
+            if (start == pos) error("num")
+            return clean.substring(start, pos).toDouble()
+        }
+        fun parsePower(): Double {
+            val base = parseFactor()
+            return if (peek() == '^') { pos++; Math.pow(base, parsePower()) } else base
+        }
+        fun parseTerm(): Double {
+            var v = parsePower()
+            while (peek() == '*' || peek() == '/') {
+                val op = clean[pos++]
+                val r = parsePower()
+                v = if (op == '*') v * r else v / r
+            }
+            return v
+        }
+        fun parseExpr(): Double {
+            var v = parseTerm()
+            while (peek() == '+' || peek() == '-') {
+                val op = clean[pos++]
+                val r = parseTerm()
+                v = if (op == '+') v + r else v - r
+            }
+            return v
+        }
+        val res = parseExpr()
+        if (pos != clean.length || res.isNaN() || res.isInfinite()) return null
+        if (res == res.toLong().toDouble()) res.toLong().toString() else "%.6f".format(res).trimEnd('0').trimEnd('.')
+    }.getOrNull()
 }
 
 private fun fuzzyMatch(query: String, target: String): Boolean {

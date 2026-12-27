@@ -1,6 +1,8 @@
 package com.paneos.app.apps
 
+import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.paneos.app.BuildConfig
+import com.paneos.app.R
 import com.paneos.app.settings.PaneOsSettings
 import com.paneos.app.shell.DesktopIconSize
 import com.paneos.app.shell.StartMenuSize
@@ -73,7 +80,8 @@ class SettingsApp(
     private val onUpdateSettings: ((PaneOsSettings) -> PaneOsSettings) -> Unit,
     private val onResetPaneOs: () -> Unit,
     private val initialCategoryProvider: () -> String = { "Home" },
-    private val onPickPhotoWallpaper: () -> Unit = {}
+    private val onPickPhotoWallpaper: () -> Unit = {},
+    private val onPickVideoWallpaper: () -> Unit = {}
 ) : PaneApp {
     override val id = "settings"
     override val title = "Settings"
@@ -87,7 +95,8 @@ class SettingsApp(
             initialCategory = initialCategoryProvider(),
             onUpdate = onUpdateSettings,
             onReset = onResetPaneOs,
-            onPickPhotoWallpaper = onPickPhotoWallpaper
+            onPickPhotoWallpaper = onPickPhotoWallpaper,
+            onPickVideoWallpaper = onPickVideoWallpaper
         )
     }
 }
@@ -99,7 +108,8 @@ private fun SettingsContent(
     initialCategory: String,
     onUpdate: ((PaneOsSettings) -> PaneOsSettings) -> Unit,
     onReset: () -> Unit,
-    onPickPhotoWallpaper: () -> Unit
+    onPickPhotoWallpaper: () -> Unit,
+    onPickVideoWallpaper: () -> Unit
 ) {
     val colors = PaneTheme.colors
     var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
@@ -255,7 +265,7 @@ private fun SettingsContent(
                         PaneDropdown(
                             items = PaneWallpaperStyle.entries,
                             selectedItem = settings.wallpaper,
-                            onItemSelected = { wp -> onUpdate { it.copy(wallpaper = wp, customWallpaperUri = null) } },
+                            onItemSelected = { wp -> onUpdate { it.copy(wallpaper = wp, customWallpaperUri = null, customVideoWallpaperUri = null) } },
                             itemLabel = { it.label },
                             modifier = Modifier.width(240.dp)
                         )
@@ -265,12 +275,100 @@ private fun SettingsContent(
                                 variant = PaneButtonVariant.Accent,
                                 onClick = onPickPhotoWallpaper
                             )
-                            if (!settings.customWallpaperUri.isNullOrBlank()) {
+                            if (!settings.customWallpaperUri.isNullOrBlank() || !settings.customVideoWallpaperUri.isNullOrBlank()) {
                                 PaneTextButton(
                                     text = "Use built-in",
-                                    onClick = { onUpdate { it.copy(customWallpaperUri = null) } }
+                                    onClick = { onUpdate { it.copy(customWallpaperUri = null, customVideoWallpaperUri = null) } }
                                 )
                             }
+                        }
+                    }
+
+                    SettingCard("Live Video Wallpaper", "Loop MP4 or WebM clips from your phone behind PaneOS windows.") {
+                        val hasVideo = !settings.customVideoWallpaperUri.isNullOrBlank()
+                        val videoName = if (hasVideo) {
+                            runCatching { Uri.parse(settings.customVideoWallpaperUri).lastPathSegment?.substringAfterLast('/') }.getOrNull()
+                                ?.ifBlank { "Phone_Video.mp4" } ?: "Phone_Video.mp4"
+                        } else {
+                            "Cobalt_Silk_HD.jpg (Built-in)"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(132.dp)
+                                .clip(PaneTokens.Shapes.window)
+                                .border(1.dp, colors.borderSubtle, PaneTokens.Shapes.window)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.wallpaper_cobalt_silk),
+                                contentDescription = "Active wallpaper preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .clip(PaneTokens.Shapes.button)
+                                    .background(if (hasVideo && !settings.videoWallpaperPaused) colors.accent else Color(0xCC14171D))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        hasVideo && settings.videoWallpaperPaused -> "Paused"
+                                        hasVideo -> "Live · Muted Loop"
+                                        else -> "HD Built-in"
+                                    },
+                                    style = PaneTheme.typography.caption,
+                                    color = if (hasVideo && !settings.videoWallpaperPaused) colors.onAccent else Color.White
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(Color(0xBB14171D))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(videoName, style = PaneTheme.typography.bodySemibold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (hasVideo) "MP4/WebM loop · Muted" else "Apply Cobalt Silk or pick a phone clip",
+                                        style = PaneTheme.typography.caption,
+                                        color = Color(0xFFC1C6D4)
+                                    )
+                                }
+                                if (hasVideo) {
+                                    PaneTextButton(
+                                        text = if (settings.videoWallpaperPaused) "Resume Loop" else "Pause Loop",
+                                        onClick = { onUpdate { it.copy(videoWallpaperPaused = !it.videoWallpaperPaused) } }
+                                    )
+                                } else {
+                                    PaneTextButton(
+                                        text = "Apply",
+                                        variant = PaneButtonVariant.Accent,
+                                        onClick = { onUpdate { it.copy(wallpaper = PaneWallpaperStyle.DarkCobaltSilk, customWallpaperUri = null, customVideoWallpaperUri = null) } }
+                                    )
+                                }
+                            }
+                        }
+                        PaneToggle(
+                            checked = settings.pauseVideoOnBatterySaver,
+                            onCheckedChange = { v -> onUpdate { it.copy(pauseVideoOnBatterySaver = v) } },
+                            label = "Pause video when battery saver is on"
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PaneTextButton(
+                                text = "Pick Phone Video",
+                                variant = PaneButtonVariant.Accent,
+                                onClick = onPickVideoWallpaper
+                            )
+                            PaneTextButton(
+                                text = "Cobalt Silk (HD)",
+                                onClick = { onUpdate { it.copy(wallpaper = PaneWallpaperStyle.DarkCobaltSilk, customWallpaperUri = null, customVideoWallpaperUri = null) } }
+                            )
                         }
                     }
 

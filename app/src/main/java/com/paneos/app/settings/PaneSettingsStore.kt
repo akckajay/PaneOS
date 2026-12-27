@@ -25,7 +25,7 @@ private val Context.fullSettingsDataStore by preferencesDataStore(name = "paneos
 data class PaneOsSettings(
     val darkTheme: Boolean = true,
     val accentColor: Color = PaneAccents.Cobalt,
-    val wallpaper: PaneWallpaperStyle = PaneWallpaperStyle.DarkCobalt,
+    val wallpaper: PaneWallpaperStyle = PaneWallpaperStyle.DarkCobaltSilk,
     val reducedMotion: Boolean = false,
     val textScale: Float = 1.0f,
     val taskbarPosition: TaskbarPosition = TaskbarPosition.Bottom,
@@ -51,7 +51,10 @@ data class PaneOsSettings(
     val keyboardLayout: String = "English (US)",
     val gameMode: Boolean = true,
     val activityHistory: Boolean = true,
-    val customWallpaperUri: String? = null
+    val customWallpaperUri: String? = null,
+    val customVideoWallpaperUri: String? = null,
+    val videoWallpaperPaused: Boolean = false,
+    val pauseVideoOnBatterySaver: Boolean = true
 )
 
 class PaneSettingsRepository(private val context: Context) {
@@ -60,6 +63,9 @@ class PaneSettingsRepository(private val context: Context) {
         val ACCENT = intPreferencesKey("accent_argb")
         val WALLPAPER = stringPreferencesKey("wallpaper")
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
+        val CUSTOM_VIDEO_WALLPAPER_URI = stringPreferencesKey("custom_video_wallpaper_uri")
+        val VIDEO_WALLPAPER_PAUSED = booleanPreferencesKey("video_wallpaper_paused")
+        val PAUSE_VIDEO_BATTERY_SAVER = booleanPreferencesKey("pause_video_battery_saver")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val TEXT_SCALE = floatPreferencesKey("text_scale")
         val TB_POS = stringPreferencesKey("tb_pos")
@@ -90,7 +96,7 @@ class PaneSettingsRepository(private val context: Context) {
     val settingsFlow: Flow<PaneOsSettings> = context.fullSettingsDataStore.data.map { p ->
         val dark = p[K.DARK] ?: true
         val wp = p[K.WALLPAPER]?.let { name -> PaneWallpaperStyle.entries.firstOrNull { it.name == name } }
-            ?: if (dark) PaneWallpaperStyle.DarkCobalt else PaneWallpaperStyle.LightBloom
+            ?: if (dark) PaneWallpaperStyle.DarkCobaltSilk else PaneWallpaperStyle.LightBloom
         PaneOsSettings(
             darkTheme = dark,
             accentColor = p[K.ACCENT]?.let { Color(it) } ?: PaneAccents.Cobalt,
@@ -120,7 +126,10 @@ class PaneSettingsRepository(private val context: Context) {
             keyboardLayout = p[K.KEYBOARD] ?: "English (US)",
             gameMode = p[K.GAME_MODE] ?: true,
             activityHistory = p[K.ACTIVITY_HIST] ?: true,
-            customWallpaperUri = p[K.CUSTOM_WALLPAPER_URI]
+            customWallpaperUri = p[K.CUSTOM_WALLPAPER_URI],
+            customVideoWallpaperUri = p[K.CUSTOM_VIDEO_WALLPAPER_URI],
+            videoWallpaperPaused = p[K.VIDEO_WALLPAPER_PAUSED] ?: false,
+            pauseVideoOnBatterySaver = p[K.PAUSE_VIDEO_BATTERY_SAVER] ?: true
         )
     }
 
@@ -129,7 +138,7 @@ class PaneSettingsRepository(private val context: Context) {
             val current = PaneOsSettings(
                 darkTheme = p[K.DARK] ?: true,
                 accentColor = p[K.ACCENT]?.let { Color(it) } ?: PaneAccents.Cobalt,
-                wallpaper = p[K.WALLPAPER]?.let { name -> PaneWallpaperStyle.entries.firstOrNull { it.name == name } } ?: PaneWallpaperStyle.DarkCobalt,
+                wallpaper = p[K.WALLPAPER]?.let { name -> PaneWallpaperStyle.entries.firstOrNull { it.name == name } } ?: PaneWallpaperStyle.DarkCobaltSilk,
                 reducedMotion = p[K.REDUCED_MOTION] ?: false,
                 textScale = p[K.TEXT_SCALE] ?: 1.0f,
                 taskbarPosition = p[K.TB_POS]?.let { s -> TaskbarPosition.entries.firstOrNull { it.name == s } } ?: TaskbarPosition.Bottom,
@@ -155,7 +164,10 @@ class PaneSettingsRepository(private val context: Context) {
                 keyboardLayout = p[K.KEYBOARD] ?: "English (US)",
                 gameMode = p[K.GAME_MODE] ?: true,
                 activityHistory = p[K.ACTIVITY_HIST] ?: true,
-                customWallpaperUri = p[K.CUSTOM_WALLPAPER_URI]
+                customWallpaperUri = p[K.CUSTOM_WALLPAPER_URI],
+                customVideoWallpaperUri = p[K.CUSTOM_VIDEO_WALLPAPER_URI],
+                videoWallpaperPaused = p[K.VIDEO_WALLPAPER_PAUSED] ?: false,
+                pauseVideoOnBatterySaver = p[K.PAUSE_VIDEO_BATTERY_SAVER] ?: true
             )
             val next = block(current)
             p[K.DARK] = next.darkTheme
@@ -166,6 +178,13 @@ class PaneSettingsRepository(private val context: Context) {
             } else {
                 p[K.CUSTOM_WALLPAPER_URI] = next.customWallpaperUri
             }
+            if (next.customVideoWallpaperUri.isNullOrBlank()) {
+                p.remove(K.CUSTOM_VIDEO_WALLPAPER_URI)
+            } else {
+                p[K.CUSTOM_VIDEO_WALLPAPER_URI] = next.customVideoWallpaperUri
+            }
+            p[K.VIDEO_WALLPAPER_PAUSED] = next.videoWallpaperPaused
+            p[K.PAUSE_VIDEO_BATTERY_SAVER] = next.pauseVideoOnBatterySaver
             p[K.REDUCED_MOTION] = next.reducedMotion
             p[K.TEXT_SCALE] = next.textScale
             p[K.TB_POS] = next.taskbarPosition.name

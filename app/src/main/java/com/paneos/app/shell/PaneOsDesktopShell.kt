@@ -55,7 +55,8 @@ fun PaneOsDesktopShell(
     onOpenUrl: (String) -> Unit = {},
     onUpdateSettings: ((PaneOsSettings) -> PaneOsSettings) -> Unit,
     onPowerAction: (PowerAction) -> Unit,
-    onOpenSettingsCategory: (String) -> Unit
+    onOpenSettingsCategory: (String) -> Unit,
+    onOpenCamera: () -> Unit = {}
 ) {
     val colors = PaneTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -84,7 +85,7 @@ fun PaneOsDesktopShell(
     val pinnedApps = remember {
         val saved = pinPrefs.getString("taskbar_pins", null)
         val initial = if (!saved.isNullOrBlank()) saved.split("|").filter { it.isNotBlank() }
-        else listOf("explorer", "browser", "notepad", "terminal", "calculator", "paint", "settings", "games")
+        else listOf("explorer", "browser", "pptx_viewer", "office_lite", "snipping_tool", "media_viewer", "settings", "games")
         mutableStateListOf<String>().apply { addAll(initial) }
     }
     val pinnedDesktopIds = remember {
@@ -114,30 +115,35 @@ fun PaneOsDesktopShell(
     val recentSearches = remember { mutableStateListOf<String>() }
     val notifications = remember {
         mutableStateListOf(
-            PaneNotification("1", "PaneOS", "Welcome to PaneOS 26H2", "Explore Start, Snap Layouts, File Explorer, and Games.", "Just now")
+            PaneNotification("1", "PaneOS", "Welcome to PaneOS 26H2", "Explore Desktop Hub, Live Video Wallpaper, PaneChrome, PaneOffice & PaneDocs.", "Just now")
         )
     }
 
     val desktopItems = remember(vfs.nodes.toList(), pinnedDesktopIds.toList(), combinedAppsMap) {
         val base = mutableListOf(
-            DesktopItem("this_pc", "This PC", PaneIcon.ThisPc, "explorer", 0, 0),
-            DesktopItem("recycle", "Recycle Bin", PaneIcon.RecycleBin, "recycle_bin", 0, 1),
-            DesktopItem("user_dir", settings.userName, PaneIcon.Folder, "explorer", 0, 2)
+            DesktopItem("this_pc", "Phone Files", PaneIcon.ThisPc, "explorer", 0, 0),
+            DesktopItem("pane_docs", "PDF & PPTX", PaneIcon.Slides, "pptx_viewer", 0, 1),
+            DesktopItem("pane_chrome", "PaneChrome", PaneIcon.Browser, "browser", 0, 2),
+            DesktopItem("pane_office", "PaneOffice", PaneIcon.Docs, "office_lite", 0, 3),
+            DesktopItem("snipping", "Snipping Tool", PaneIcon.Snipping, "snipping_tool", 1, 0),
+            DesktopItem("camera_hub", "Camera & Video", PaneIcon.Camera, "camera_action", 1, 1),
+            DesktopItem("recycle", "Recycle Bin", PaneIcon.RecycleBin, "recycle_bin", 1, 2)
         )
         vfs.listChildren("C:/Desktop").forEachIndexed { i, node ->
+            val slot = 7 + i
             base.add(
                 DesktopItem(
                     id = node.id,
                     label = node.name,
                     icon = if (node.isDirectory) PaneIcon.Folder else PaneIcon.TextFile,
                     appId = if (node.isDirectory) "explorer" else "notepad",
-                    gridCol = 1 + (i / 4),
-                    gridRow = i % 4,
+                    gridCol = slot / 4,
+                    gridRow = slot % 4,
                     nodePath = node.fullPath
                 )
             )
         }
-        val offsetBase = base.size
+        val offsetBase = 7 + vfs.listChildren("C:/Desktop").size
         pinnedDesktopIds.forEachIndexed { idx, appId ->
             val app = combinedAppsMap[appId] ?: return@forEachIndexed
             val slot = offsetBase + idx
@@ -168,10 +174,13 @@ fun PaneOsDesktopShell(
         ?.wallpaperOverride ?: settings.wallpaper
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Wallpaper
+        // Wallpaper (supports Cobalt Silk HD and live looping phone video wallpaper)
         PaneWallpaperCanvas(
             style = currentDesktopWallpaper,
             customWallpaperUri = settings.customWallpaperUri,
+            customVideoWallpaperUri = settings.customVideoWallpaperUri,
+            videoPaused = settings.videoWallpaperPaused,
+            pauseOnBatterySaver = settings.pauseVideoOnBatterySaver,
             reducedMotion = settings.reducedMotion
         )
 
@@ -194,18 +203,23 @@ fun PaneOsDesktopShell(
                 workArea = Rect(0f, 0f, workArea.width, workArea.height),
                 onSelect = { selectedDesktopIds = it; activePanel = ActivePanel.None },
                 onOpen = { item ->
-                    allApps[item.appId]?.let {
+                    if (item.appId == "camera_action") {
                         PaneSoundPlayer.playClick(settings.startupSounds)
-                        windowManager.openApp(it, workArea)
+                        onOpenCamera()
+                    } else {
+                        allApps[item.appId]?.let {
+                            PaneSoundPlayer.playClick(settings.startupSounds)
+                            windowManager.openApp(it, workArea)
+                        }
                     }
                 },
                 onMoveItem = { id, col, row -> desktopPositions[id] = col to row },
                 onDesktopRightClick = { pos -> desktopContextPos = pos },
                 onItemAction = { item, action ->
                     when (action) {
-                        "Open" -> allApps[item.appId]?.let { windowManager.openApp(it, workArea) }
+                        "Open" -> if (item.appId == "camera_action") onOpenCamera() else allApps[item.appId]?.let { windowManager.openApp(it, workArea) }
                         "Delete" -> item.nodePath?.let { path -> vfs.findNode(path)?.let { vfs.moveToTrash(it.id) } }
-                        "Pin to Start" -> if (item.appId !in pinnedApps) pinnedApps.add(item.appId)
+                        "Pin to Start" -> if (item.appId != "camera_action" && item.appId !in pinnedApps) pinnedApps.add(item.appId)
                     }
                 }
             )
@@ -361,7 +375,10 @@ fun PaneOsDesktopShell(
             Box(modifier = Modifier.align(Alignment.CenterStart)) {
                 WidgetsBoardPanel(
                     visible = activePanel == ActivePanel.Widgets,
-                    onDismiss = { activePanel = ActivePanel.None }
+                    onDismiss = { activePanel = ActivePanel.None },
+                    onOpenAppById = { id -> allApps[id]?.let(::launchApp) },
+                    onOpenCamera = onOpenCamera,
+                    onOpenWallpaperSettings = { onOpenSettingsCategory("Personalisation") }
                 )
             }
 

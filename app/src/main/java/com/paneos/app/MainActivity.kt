@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -47,6 +48,7 @@ import com.paneos.app.apps.PhotosApp
 import com.paneos.app.apps.PptxViewerApp
 import com.paneos.app.apps.RecycleBinApp
 import com.paneos.app.apps.SettingsApp
+import com.paneos.app.apps.SnippingToolApp
 import com.paneos.app.apps.StickyNotesApp
 import com.paneos.app.apps.SystemToolsApp
 import com.paneos.app.apps.TaskManagerApp
@@ -132,7 +134,22 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            viewModel.updateSettings { it.copy(customWallpaperUri = uri.toString()) }
+            viewModel.updateSettings { it.copy(customWallpaperUri = uri.toString(), customVideoWallpaperUri = null) }
+        }
+    }
+
+    private val pickVideoWallpaperLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            viewModel.updateSettings {
+                it.copy(
+                    customVideoWallpaperUri = uri.toString(),
+                    customWallpaperUri = null,
+                    videoWallpaperPaused = false
+                )
+            }
         }
     }
 
@@ -265,6 +282,13 @@ class MainActivity : ComponentActivity() {
                                     PowerAction.Restart -> sessionStage = SessionStage.Booting
                                     PowerAction.ShutDown -> finish()
                                 }
+                            },
+                            onOpenCamera = {
+                                runCatching {
+                                    startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+                                }.onFailure {
+                                    runCatching { startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) }
+                                }
                             }
                         )
                     }
@@ -349,9 +373,14 @@ class MainActivity : ComponentActivity() {
                 sessionStage = SessionStage.FirstRunSetup
             },
             initialCategoryProvider = { pendingSettingsCategory },
-            onPickPhotoWallpaper = { pickWallpaperLauncher.launch(arrayOf("image/*")) }
+            onPickPhotoWallpaper = { pickWallpaperLauncher.launch(arrayOf("image/*")) },
+            onPickVideoWallpaper = { pickVideoWallpaperLauncher.launch(arrayOf("video/mp4", "video/webm", "video/*")) }
         )
-        browserApp = BrowserApp(vfs = vfs, onInstallWebApp = ::installWebApp)
+        browserApp = BrowserApp(
+            vfs = vfs,
+            onInstallWebApp = ::installWebApp,
+            onOpenDownloads = { appsMapState["explorer"]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f)) } }
+        )
         val list = listOf(
             explorer,
             RecycleBinApp(vfs),
@@ -359,7 +388,7 @@ class MainActivity : ComponentActivity() {
             settingsApp,
             CalculatorApp(),
             PaintApp(vfs),
-            PhotosApp { wp -> viewModel.updateSettings { it.copy(wallpaper = wp, darkTheme = wp.isDark, customWallpaperUri = null) } },
+            PhotosApp { wp -> viewModel.updateSettings { it.copy(wallpaper = wp, darkTheme = wp.isDark, customWallpaperUri = null, customVideoWallpaperUri = null) } },
             ClockApp(),
             TerminalApp(
                 vfs = vfs,
@@ -369,7 +398,8 @@ class MainActivity : ComponentActivity() {
             TaskManagerApp(windowManager),
             SystemToolsApp(),
             StickyNotesApp(vfs),
-            OfficeLiteApp(),
+            OfficeLiteApp(vfs),
+            SnippingToolApp(vfs),
             browserApp,
             MediaViewerApp(
                 mediaUriProvider = { currentMediaUri },
@@ -377,11 +407,13 @@ class MainActivity : ComponentActivity() {
             ),
             PdfViewerApp(
                 pdfUriProvider = { currentPdfUri },
-                onPickPdf = { pickFileLauncher.launch(arrayOf("application/pdf")) }
+                onPickPdf = { pickFileLauncher.launch(arrayOf("application/pdf")) },
+                onSwitchToSlides = { appsMapState["pptx_viewer"]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f), allowMultiple = false) } }
             ),
             PptxViewerApp(
                 pptxUriProvider = { currentPptxUri },
-                onPickPptx = { pickFileLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.presentationml.presentation", "*/*")) }
+                onPickPptx = { pickFileLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.presentationml.presentation", "*/*")) },
+                onSwitchToPdf = { appsMapState["pdf_viewer"]?.let { windowManager.openApp(it, Rect(0f, 0f, logicalWidth, 528f), allowMultiple = false) } }
             ),
             EverydaySuiteApp(
                 vfs = vfs,

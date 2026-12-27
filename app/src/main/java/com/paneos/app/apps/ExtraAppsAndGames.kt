@@ -182,54 +182,237 @@ class StickyNotesApp(private val vfs: VirtualFileSystem) : PaneApp {
     }
 }
 
-class OfficeLiteApp : PaneApp {
+class OfficeLiteApp(
+    private val vfs: VirtualFileSystem? = null
+) : PaneApp {
     override val id = "office_lite"
-    override val title = "Docs & Sheets Lite"
+    override val title = "PaneOffice Suite"
     override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Docs, size = 20.dp) }
-    override val defaultSize = DpSize(600.dp, 400.dp)
-    override val minimumSize = DpSize(380.dp, 280.dp)
+    override val defaultSize = DpSize(720.dp, 460.dp)
+    override val minimumSize = DpSize(440.dp, 320.dp)
 
     override val content: @Composable (String) -> Unit = {
+        val colors = PaneTheme.colors
         var tab by remember { mutableIntStateOf(0) }
-        var docText by remember { mutableStateOf("PaneOS Docs Lite — offline document draft.") }
-        val cells = remember { mutableStateListOf("10", "25", "40", "=SUM(A1:A3)") }
+        var docTitle by remember { mutableStateOf("Project_Notes.docx") }
+        var docText by remember {
+            mutableStateOf(
+                "Quarterly Engineering Brief\n\n" +
+                    "PaneOS introduces local video wallpapers, built-in Chromium browsing (PaneChrome), " +
+                    "and native PDF/PPTX slideshow presentation—designed as a distraction-free desktop alternative."
+            )
+        }
+        var boldHint by remember { mutableStateOf(false) }
+        var italicHint by remember { mutableStateOf(false) }
+        var savedLabel by remember { mutableStateOf("AutoSaved") }
+
+        val sheetRows = remember {
+            mutableStateListOf(
+                listOf("Storage (GB)", "42.0", "48.4"),
+                listOf("Docs Indexed", "12", "20"),
+                listOf("Slide Decks", "3", "6")
+            )
+        }
+
+        val slides = remember {
+            mutableStateListOf(
+                "Decoy Presentation Deck" to "Quickly draft and present slides offline inside PaneOS.",
+                "Live Video Wallpapers" to "Loop MP4 or WebM clips from your phone behind PaneOS windows.",
+                "Native PDF & PPTX" to "Read PDFs and present PPTX decks with thumbnail rail & laser pointer."
+            )
+        }
         var slideIdx by remember { mutableIntStateOf(0) }
+        var newSlideTitle by remember { mutableStateOf("") }
+
+        fun saveDoc() {
+            val safeName = docTitle.trim().ifBlank { "Project_Notes.docx" }
+            val fileName = if (safeName.endsWith(".txt")) safeName else "$safeName.txt"
+            vfs?.createOrUpdateFile("C:/Documents", fileName, docText)
+            savedLabel = "Saved"
+        }
 
         Column(Modifier.fillMaxSize().padding(PaneTokens.Spacing.md), verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)) {
-            PaneTabStrip(listOf("Docs", "Sheets", "Slides"), tab, { tab = it })
-            when (tab) {
-                0 -> PaneTextBox(docText, { docText = it }, singleLine = false, modifier = Modifier.weight(1f).fillMaxWidth())
-                1 -> {
-                    val nums = cells.take(3).mapNotNull { it.toDoubleOrNull() }
-                    cells.forEachIndexed { i, v ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("A${i + 1}", style = PaneTheme.typography.caption)
-                            PaneTextBox(v, { cells[i] = it }, modifier = Modifier.width(180.dp))
-                            if (i == 3) {
-                                val result = when {
-                                    v.startsWith("=SUM", true) -> nums.sum()
-                                    v.startsWith("=AVERAGE", true) -> if (nums.isEmpty()) 0.0 else nums.average()
-                                    else -> v.toDoubleOrNull() ?: 0.0
-                                }
-                                Text("= $result", style = PaneTheme.typography.bodySemibold, color = PaneTheme.colors.accent)
-                            }
-                        }
-                    }
-                }
-                2 -> {
-                    val slides = listOf("Slide 1: Welcome to PaneOS", "Slide 2: 576p Fluent Desktop", "Slide 3: Offline First")
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PaneTabStrip(listOf("PaneWriter", "PaneSheets", "PaneSlides"), tab, { tab = it })
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.weight(1f).fillMaxWidth().background(PaneTheme.colors.cardBackground).border(1.dp, PaneTheme.colors.borderSubtle),
-                        contentAlignment = Alignment.Center
+                        Modifier
+                            .clip(PaneTokens.Shapes.button)
+                            .background(colors.success.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
-                        Text(slides[slideIdx], style = PaneTheme.typography.title)
+                        Text(savedLabel, style = PaneTheme.typography.caption, color = colors.success)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PaneTextButton("Prev", onClick = { slideIdx = (slideIdx - 1 + slides.size) % slides.size })
-                        PaneTextButton("Next", variant = PaneButtonVariant.Accent, onClick = { slideIdx = (slideIdx + 1) % slides.size })
+                    if (tab == 0) {
+                        PaneTextButton("Save", variant = PaneButtonVariant.Accent, onClick = ::saveDoc)
                     }
                 }
             }
+
+            when (tab) {
+                0 -> {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PaneTextBox(docTitle, { docTitle = it; savedLabel = "Editing…" }, placeholder = "Document name…", modifier = Modifier.weight(1f))
+                        PaneTextButton(if (boldHint) "[B]" else "B", onClick = { boldHint = !boldHint; docText += " **bold**" })
+                        PaneTextButton(if (italicHint) "[I]" else "I", onClick = { italicHint = !italicHint; docText += " *italic*" })
+                        PaneTextButton("• List", onClick = { docText += "\n• " })
+                    }
+                    PaneTextBox(
+                        value = docText,
+                        onValueChange = {
+                            docText = it
+                            savedLabel = "AutoSaved"
+                            if (vfs != null) {
+                                val safeName = docTitle.trim().ifBlank { "Project_Notes.docx" }
+                                vfs.createOrUpdateFile("C:/Documents", "$safeName.txt", it)
+                            }
+                        },
+                        singleLine = false,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val words = docText.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+                        Text("Words: $words · Export Format: .DOCX / .PDF / .TXT", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                        Text("Word Alternative", style = PaneTheme.typography.caption, color = colors.accent)
+                    }
+                }
+                1 -> {
+                    Text("PaneSheets (Excel Alternative) — Live =SUM calculation", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(PaneTokens.Shapes.button)
+                            .background(colors.cardSecondary)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Item", style = PaneTheme.typography.bodySemibold, modifier = Modifier.weight(1.4f))
+                        Text("Q1", style = PaneTheme.typography.bodySemibold, modifier = Modifier.weight(0.8f))
+                        Text("Q2", style = PaneTheme.typography.bodySemibold, modifier = Modifier.weight(0.8f))
+                        Text("Total", style = PaneTheme.typography.bodySemibold, color = colors.accent, modifier = Modifier.weight(0.8f))
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        sheetRows.forEachIndexed { rowIdx, row ->
+                            val q1 = row[1].toDoubleOrNull() ?: 0.0
+                            val q2 = row[2].toDoubleOrNull() ?: 0.0
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PaneTextBox(row[0], { sheetRows[rowIdx] = listOf(it, row[1], row[2]) }, modifier = Modifier.weight(1.4f))
+                                PaneTextBox(row[1], { sheetRows[rowIdx] = listOf(row[0], it, row[2]) }, modifier = Modifier.weight(0.8f))
+                                PaneTextBox(row[2], { sheetRows[rowIdx] = listOf(row[0], row[1], it) }, modifier = Modifier.weight(0.8f))
+                                Text(
+                                    "%.1f".format(q1 + q2),
+                                    style = PaneTheme.typography.bodySemibold,
+                                    color = colors.accent,
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
+                        }
+                    }
+                    val grandQ1 = sheetRows.sumOf { it[1].toDoubleOrNull() ?: 0.0 }
+                    val grandQ2 = sheetRows.sumOf { it[2].toDoubleOrNull() ?: 0.0 }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        PaneTextButton("+ Add Row", onClick = { sheetRows.add(listOf("New Item", "0", "0")) })
+                        Text(
+                            "=SUM(B:C) → Q1: ${"%.1f".format(grandQ1)} · Q2: ${"%.1f".format(grandQ2)} · Total: ${"%.1f".format(grandQ1 + grandQ2)}",
+                            style = PaneTheme.typography.caption,
+                            color = colors.accent
+                        )
+                    }
+                }
+                2 -> {
+                    val safeIdx = slideIdx.coerceIn(slides.indices)
+                    val (slideTitle, slideBody) = slides[safeIdx]
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(PaneTokens.Shapes.window)
+                            .background(colors.cardBackground)
+                            .border(1.dp, colors.borderSubtle, PaneTokens.Shapes.window)
+                            .padding(PaneTokens.Spacing.xl),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("PaneSlides · Slide ${safeIdx + 1} / ${slides.size}", style = PaneTheme.typography.caption, color = colors.accent)
+                        Spacer(Modifier.height(8.dp))
+                        Text(slideTitle, style = PaneTheme.typography.title, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(6.dp))
+                        Text(slideBody, style = PaneTheme.typography.body, color = colors.textSecondary, textAlign = TextAlign.Center)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PaneTextButton("← Prev", onClick = { slideIdx = (slideIdx - 1 + slides.size) % slides.size })
+                        PaneTextButton("Next →", variant = PaneButtonVariant.Accent, onClick = { slideIdx = (slideIdx + 1) % slides.size })
+                        Spacer(Modifier.width(8.dp))
+                        PaneTextBox(newSlideTitle, { newSlideTitle = it }, placeholder = "New slide title…", modifier = Modifier.weight(1f))
+                        PaneTextButton("+ Add Slide", onClick = {
+                            if (newSlideTitle.isNotBlank()) {
+                                slides.add(newSlideTitle.trim() to "Created offline in PaneSlides.")
+                                slideIdx = slides.lastIndex
+                                newSlideTitle = ""
+                            }
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// SNIPPING TOOL (captures a virtual snip summary into C:/Pictures with annotation note)
+class SnippingToolApp(private val vfs: VirtualFileSystem) : PaneApp {
+    override val id = "snipping_tool"
+    override val title = "Snipping Tool"
+    override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Snipping, size = 20.dp) }
+    override val defaultSize = DpSize(520.dp, 360.dp)
+    override val minimumSize = DpSize(340.dp, 240.dp)
+
+    override val content: @Composable (String) -> Unit = {
+        val colors = PaneTheme.colors
+        var mode by remember { mutableIntStateOf(0) }
+        var note by remember { mutableStateOf("Desktop region capture note") }
+        var snipCount by remember { mutableIntStateOf(0) }
+        var status by remember { mutableStateOf("Ready: Choose region or fullscreen snip.") }
+
+        Column(Modifier.fillMaxSize().padding(PaneTokens.Spacing.md), verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                PaneTabStrip(listOf("Region", "Window", "Fullscreen"), mode, { mode = it })
+                PaneTextButton("New Snip", variant = PaneButtonVariant.Accent, onClick = {
+                    snipCount++
+                    val modeName = listOf("Region", "Window", "Fullscreen")[mode]
+                    val fileName = "Snip_${snipCount}_$modeName.txt"
+                    vfs.createOrUpdateFile("C:/Pictures", fileName, "PaneOS $modeName Snip #$snipCount\n$note")
+                    status = "Saved $fileName to C:/Pictures"
+                })
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(PaneTokens.Shapes.button)
+                    .background(colors.cardSecondary)
+                    .border(1.dp, colors.accent.copy(alpha = 0.5f), PaneTokens.Shapes.button)
+                    .padding(PaneTokens.Spacing.md),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PaneIconView(PaneIcon.Snipping, size = 36.dp)
+                    Text(status, style = PaneTheme.typography.bodySemibold, textAlign = TextAlign.Center)
+                    Text("Snips are saved locally in C:/Pictures inside PaneOS.", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                }
+            }
+            PaneTextBox(note, { note = it }, placeholder = "Annotation note for snip…", modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -306,12 +489,13 @@ class WebSitePaneApp(
 
 class BrowserApp(
     private val vfs: VirtualFileSystem,
-    private val onInstallWebApp: (name: String, url: String) -> Unit = { _, _ -> }
+    private val onInstallWebApp: (name: String, url: String) -> Unit = { _, _ -> },
+    private val onOpenDownloads: () -> Unit = {}
 ) : PaneApp {
     override val id = "browser"
-    override val title = "Browser"
+    override val title = "PaneChrome"
     override val icon: @Composable () -> Unit = { PaneIconView(PaneIcon.Browser, size = 20.dp) }
-    override val defaultSize = DpSize(780.dp, 460.dp)
+    override val defaultSize = DpSize(820.dp, 480.dp)
     override val minimumSize = DpSize(440.dp, 300.dp)
 
     private var nextUrlOverride: String? = null
@@ -321,15 +505,24 @@ class BrowserApp(
 
     @SuppressLint("SetJavaScriptEnabled")
     override val content: @Composable (String) -> Unit = {
-        val initial = nextUrlOverride?.also { nextUrlOverride = null } ?: "https://example.com"
+        val initial = nextUrlOverride?.also { nextUrlOverride = null } ?: "https://www.google.com"
         var nextTabId by remember { mutableIntStateOf(2) }
-        val tabs = remember { mutableStateListOf(BrowserTabState(id = 1, title = "example.com", url = initial, pendingLoadUrl = initial, loadTrigger = 1)) }
+        val tabs = remember { mutableStateListOf(BrowserTabState(id = 1, title = "PaneChrome", url = initial, pendingLoadUrl = initial, loadTrigger = 1)) }
         var activeTabId by remember { mutableIntStateOf(1) }
         val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
         var address by remember(activeTabId, activeTab.url) { mutableStateOf(activeTab.url) }
+        var desktopUa by remember { mutableStateOf(true) }
         var statusMsg by remember { mutableStateOf<String?>(null) }
         val webViews = remember { mutableMapOf<Int, WebView>() }
-        val bookmarks = remember { listOf("https://example.com", "https://wikipedia.org") }
+        val bookmarks = remember {
+            listOf(
+                "GitHub" to "https://github.com",
+                "YouTube" to "https://www.youtube.com",
+                "Google" to "https://www.google.com",
+                "Wikipedia" to "https://wikipedia.org"
+            )
+        }
+        val desktopUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
         fun updateTab(tabId: Int, block: (BrowserTabState) -> BrowserTabState) {
             val idx = tabs.indexOfFirst { it.id == tabId }
@@ -338,11 +531,15 @@ class BrowserApp(
 
         fun normalizeUrl(raw: String): String {
             val t = raw.trim()
-            return if (t.startsWith("http://", true) || t.startsWith("https://", true)) t else "https://$t"
+            return when {
+                t.startsWith("http://", true) || t.startsWith("https://", true) -> t
+                t.contains('.') && !t.contains(' ') -> "https://$t"
+                else -> "https://www.google.com/search?q=${Uri.encode(t)}"
+            }
         }
 
         Column(Modifier.fillMaxSize().padding(PaneTokens.Spacing.sm), verticalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
-            // Tab strip
+            // Tab strip + Desktop UA badge
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { tab ->
                     val selected = tab.id == activeTab.id
@@ -356,7 +553,7 @@ class BrowserApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(tab.title.take(16), style = PaneTheme.typography.caption, maxLines = 1)
+                        Text(tab.title.take(18), style = PaneTheme.typography.caption, maxLines = 1)
                         if (tabs.size > 1) {
                             Text(
                                 "×",
@@ -373,17 +570,43 @@ class BrowserApp(
                 }
                 PaneTextButton("+", onClick = {
                     val newId = nextTabId++
-                    tabs.add(BrowserTabState(id = newId, title = "New Tab", url = "https://example.com", pendingLoadUrl = "https://example.com", loadTrigger = 1))
+                    tabs.add(BrowserTabState(id = newId, title = "New Tab", url = "https://www.google.com", pendingLoadUrl = "https://www.google.com", loadTrigger = 1))
                     activeTabId = newId
                 })
+                Spacer(Modifier.weight(1f))
+                PaneTextButton(
+                    if (desktopUa) "Desktop UA" else "Mobile UA",
+                    variant = if (desktopUa) PaneButtonVariant.Accent else PaneButtonVariant.Standard,
+                    onClick = {
+                        desktopUa = !desktopUa
+                        webViews[activeTab.id]?.let { wv ->
+                            wv.settings.userAgentString = if (desktopUa) desktopUserAgent else null
+                            wv.reload()
+                        }
+                        statusMsg = if (desktopUa) "Switched to Desktop user-agent" else "Switched to Mobile user-agent"
+                    }
+                )
             }
 
-            // Navigation & address bar
+            // Navigation & omnibox bar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 PaneTextButton("←", enabled = activeTab.canGoBack, onClick = { webViews[activeTab.id]?.goBack() })
                 PaneTextButton("→", enabled = activeTab.canGoForward, onClick = { webViews[activeTab.id]?.goForward() })
                 PaneTextButton("↻", onClick = { webViews[activeTab.id]?.reload() })
-                PaneTextBox(address, { address = it }, placeholder = "Enter URL…", modifier = Modifier.weight(1f))
+                val isSecure = activeTab.url.startsWith("https://", ignoreCase = true)
+                Box(
+                    Modifier
+                        .clip(PaneTokens.Shapes.button)
+                        .background(PaneTheme.colors.cardSecondary)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        if (isSecure) "HTTPS" else "HTTP",
+                        style = PaneTheme.typography.caption,
+                        color = if (isSecure) PaneTheme.colors.success else PaneTheme.colors.warning
+                    )
+                }
+                PaneTextBox(address, { address = it }, placeholder = "Search or enter URL…", modifier = Modifier.weight(1f))
                 PaneTextButton("Go", variant = PaneButtonVariant.Accent, onClick = {
                     val target = normalizeUrl(address)
                     address = target
@@ -401,12 +624,13 @@ class BrowserApp(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                bookmarks.forEach { bm ->
-                    PaneTextButton(bm.removePrefix("https://"), onClick = {
+                bookmarks.forEach { (label, bm) ->
+                    PaneTextButton(label, onClick = {
                         address = bm
                         updateTab(activeTab.id) { it.copy(url = bm, pendingLoadUrl = bm, loadTrigger = it.loadTrigger + 1) }
                     })
                 }
+                PaneTextButton("Downloads", onClick = onOpenDownloads)
                 statusMsg?.let { msg ->
                     Spacer(Modifier.weight(1f))
                     Text(msg, style = PaneTheme.typography.caption, color = PaneTheme.colors.accent, maxLines = 1)
@@ -423,6 +647,9 @@ class BrowserApp(
                             tag = 0
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.useWideViewPort = desktopUa
+                            settings.loadWithOverviewMode = desktopUa
+                            settings.userAgentString = if (desktopUa) desktopUserAgent else null
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     if (view != null) {
@@ -463,7 +690,7 @@ class BrowserApp(
                                 }
                             }
                             webViews[tabId] = this
-                            val initialUrl = tabs.firstOrNull { it.id == tabId }?.pendingLoadUrl ?: "https://example.com"
+                            val initialUrl = tabs.firstOrNull { it.id == tabId }?.pendingLoadUrl ?: "https://www.google.com"
                             tag = tabs.firstOrNull { it.id == tabId }?.loadTrigger ?: 1
                             loadUrl(initialUrl)
                         }

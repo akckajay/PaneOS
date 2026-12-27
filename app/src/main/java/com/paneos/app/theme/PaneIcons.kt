@@ -292,6 +292,63 @@ fun PaneIconView(
                 drawRoundRect(tint, Offset(4f * u, 4f * u), Size(16f * u, 16f * u), r, style = stroke)
                 drawLine(accent, Offset(8f * u, 16f * u), Offset(16f * u, 8f * u), strokeWidth = 1.8f * u, cap = StrokeCap.Round)
             }
+            PaneIcon.MediaPlayer -> {
+                val r = CornerRadius(3f * u, 3f * u)
+                drawRoundRect(accent.copy(alpha = 0.22f), Offset(3f * u, 4f * u), Size(18f * u, 16f * u), r)
+                drawRoundRect(accent, Offset(3f * u, 4f * u), Size(18f * u, 16f * u), r, style = stroke)
+                val tri = Path().apply {
+                    moveTo(10f * u, 8.5f * u)
+                    lineTo(16f * u, 12f * u)
+                    lineTo(10f * u, 15.5f * u)
+                    close()
+                }
+                drawPath(tri, tint)
+            }
+            PaneIcon.Camera -> {
+                val r = CornerRadius(2.5f * u, 2.5f * u)
+                drawRoundRect(tint.copy(alpha = 0.14f), Offset(3f * u, 7f * u), Size(18f * u, 13f * u), r)
+                drawRoundRect(tint, Offset(3f * u, 7f * u), Size(18f * u, 13f * u), r, style = stroke)
+                val hump = Path().apply {
+                    moveTo(8f * u, 7f * u)
+                    lineTo(9.5f * u, 4.5f * u)
+                    lineTo(14.5f * u, 4.5f * u)
+                    lineTo(16f * u, 7f * u)
+                }
+                drawPath(hump, tint, style = stroke)
+                drawCircle(accent, 3.6f * u, Offset(12f * u, 13.5f * u), style = stroke)
+                drawCircle(accent.copy(alpha = 0.5f), 1.4f * u, Offset(12f * u, 13.5f * u))
+            }
+            PaneIcon.Snipping -> {
+                drawCircle(accent, 2.6f * u, Offset(7f * u, 7f * u), style = stroke)
+                drawCircle(accent, 2.6f * u, Offset(7f * u, 17f * u), style = stroke)
+                drawLine(tint, Offset(9.2f * u, 8.5f * u), Offset(19f * u, 16.5f * u), strokeWidth = 1.8f * u, cap = StrokeCap.Round)
+                drawLine(tint, Offset(9.2f * u, 15.5f * u), Offset(19f * u, 7.5f * u), strokeWidth = 1.8f * u, cap = StrokeCap.Round)
+            }
+            PaneIcon.Docs -> {
+                val r = CornerRadius(2f * u, 2f * u)
+                drawRoundRect(Color(0xFF0067C0).copy(alpha = 0.22f), Offset(4f * u, 3f * u), Size(16f * u, 18f * u), r)
+                drawRoundRect(Color(0xFF0067C0), Offset(4f * u, 3f * u), Size(16f * u, 18f * u), r, style = stroke)
+                drawLine(tint, Offset(8f * u, 8f * u), Offset(16f * u, 8f * u), strokeWidth = 1.6f * u, cap = StrokeCap.Round)
+                drawLine(tint, Offset(8f * u, 12f * u), Offset(16f * u, 12f * u), strokeWidth = 1.5f * u, cap = StrokeCap.Round)
+                drawLine(tint, Offset(8f * u, 16f * u), Offset(13.5f * u, 16f * u), strokeWidth = 1.5f * u, cap = StrokeCap.Round)
+            }
+            PaneIcon.Sheets -> {
+                val r = CornerRadius(2f * u, 2f * u)
+                drawRoundRect(Color(0xFF107C10).copy(alpha = 0.22f), Offset(4f * u, 3f * u), Size(16f * u, 18f * u), r)
+                drawRoundRect(Color(0xFF107C10), Offset(4f * u, 3f * u), Size(16f * u, 18f * u), r, style = stroke)
+                drawLine(tint, Offset(4.5f * u, 9f * u), Offset(19.5f * u, 9f * u), strokeWidth = 1.4f * u)
+                drawLine(tint, Offset(4.5f * u, 14f * u), Offset(19.5f * u, 14f * u), strokeWidth = 1.4f * u)
+                drawLine(tint, Offset(11f * u, 3.5f * u), Offset(11f * u, 20.5f * u), strokeWidth = 1.4f * u)
+            }
+            PaneIcon.Slides -> {
+                val r = CornerRadius(2f * u, 2f * u)
+                drawRoundRect(Color(0xFFCA5010).copy(alpha = 0.22f), Offset(3f * u, 5f * u), Size(18f * u, 12.5f * u), r)
+                drawRoundRect(Color(0xFFCA5010), Offset(3f * u, 5f * u), Size(18f * u, 12.5f * u), r, style = stroke)
+                drawLine(tint, Offset(7f * u, 9.5f * u), Offset(13.5f * u, 9.5f * u), strokeWidth = 1.8f * u, cap = StrokeCap.Round)
+                drawLine(tint, Offset(7f * u, 13.5f * u), Offset(17f * u, 13.5f * u), strokeWidth = 1.4f * u, cap = StrokeCap.Round)
+                drawLine(tint, Offset(12f * u, 17.5f * u), Offset(12f * u, 20.5f * u), strokeWidth = 1.6f * u, cap = StrokeCap.Round)
+                drawLine(tint, Offset(8.5f * u, 20.5f * u), Offset(15.5f * u, 20.5f * u), strokeWidth = 1.6f * u, cap = StrokeCap.Round)
+            }
             else -> {
                 // Distinct geometric app badge for remaining system/everyday apps
                 val r = CornerRadius(3f * u, 3f * u)

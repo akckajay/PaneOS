@@ -1,7 +1,11 @@
 package com.paneos.app.theme
 
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.media.MediaPlayer
 import android.net.Uri
+import android.os.PowerManager
+import android.widget.VideoView
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,7 +18,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -25,14 +32,18 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.paneos.app.R
 
 enum class PaneWallpaperStyle(val label: String, val isDark: Boolean) {
     LightBloom("Daylight Bloom", false),
     LightMist("Morning Mist", false),
     LightDune("Soft Dune", false),
     LightPrism("Arctic Prism", false),
+    DarkCobaltSilk("Cobalt Silk (HD)", true),
     DarkCobalt("Midnight Cobalt", true),
     DarkAurora("Aurora Silk", true),
     DarkObsidian("Obsidian Wave", true),
@@ -85,9 +96,61 @@ fun PaneWallpaperCanvas(
     style: PaneWallpaperStyle,
     modifier: Modifier = Modifier,
     customWallpaperUri: String? = null,
+    customVideoWallpaperUri: String? = null,
+    videoPaused: Boolean = false,
+    pauseOnBatterySaver: Boolean = true,
     reducedMotion: Boolean = LocalReducedMotion.current
 ) {
     val context = LocalContext.current
+    val powerSaveActive = remember(pauseOnBatterySaver) {
+        if (!pauseOnBatterySaver) false
+        else runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isPowerSaveMode == true
+        }.getOrDefault(false)
+    }
+
+    var videoError by remember(customVideoWallpaperUri) { mutableStateOf(false) }
+    val showLiveVideo = !customVideoWallpaperUri.isNullOrBlank() && !videoError && !reducedMotion
+
+    if (showLiveVideo) {
+        val shouldPlay = !videoPaused && !powerSaveActive
+        key(customVideoWallpaperUri) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        setOnErrorListener { _, _, _ ->
+                            videoError = true
+                            true
+                        }
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = true
+                            mp.setVolume(0f, 0f)
+                            runCatching {
+                                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
+                            }
+                            if (shouldPlay) start() else seekTo(0)
+                        }
+                        runCatching {
+                            setVideoURI(Uri.parse(customVideoWallpaperUri))
+                        }.onFailure { videoError = true }
+                    }
+                },
+                update = { view ->
+                    runCatching {
+                        if (shouldPlay) {
+                            if (!view.isPlaying) view.start()
+                        } else {
+                            if (view.isPlaying) view.pause()
+                        }
+                    }
+                },
+                modifier = modifier.fillMaxSize()
+            )
+        }
+        return
+    }
+
     val customBitmap = remember(customWallpaperUri) {
         if (customWallpaperUri.isNullOrBlank()) null
         else runCatching {
@@ -101,6 +164,16 @@ fun PaneWallpaperCanvas(
         Image(
             bitmap = customBitmap,
             contentDescription = "Wallpaper",
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
+    if (style == PaneWallpaperStyle.DarkCobaltSilk) {
+        Image(
+            painter = painterResource(id = R.drawable.wallpaper_cobalt_silk),
+            contentDescription = "Cobalt Silk Wallpaper",
             contentScale = ContentScale.Crop,
             modifier = modifier.fillMaxSize()
         )
@@ -126,6 +199,9 @@ fun PaneWallpaperCanvas(
         val h = size.height
 
         when (style) {
+            PaneWallpaperStyle.DarkCobaltSilk -> {
+                // Handled by Image composable above
+            }
             PaneWallpaperStyle.LightBloom -> {
                 drawRect(
                     brush = Brush.linearGradient(

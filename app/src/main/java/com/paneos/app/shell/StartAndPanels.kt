@@ -56,14 +56,20 @@ import com.paneos.app.theme.PaneTokens
 import com.paneos.app.theme.components.PaneButtonVariant
 import com.paneos.app.theme.components.PaneCard
 import com.paneos.app.theme.components.PaneMenuRow
+import com.paneos.app.theme.components.PaneProgressBar
 import com.paneos.app.theme.components.PaneSlider
 import com.paneos.app.theme.components.PaneTabStrip
 import com.paneos.app.theme.components.PaneTextBox
 import com.paneos.app.theme.components.PaneTextButton
 import com.paneos.app.theme.components.PaneToggle
 import com.paneos.app.windowing.PaneWindowManager
+import android.os.Environment
+import android.os.StatFs
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.min
 
 enum class StartMenuSize { Automatic, Small, Large }
@@ -862,13 +868,29 @@ fun NotificationsCalendarPanel(
 @Composable
 fun WidgetsBoardPanel(
     visible: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenAppById: (String) -> Unit = {},
+    onOpenCamera: () -> Unit = {},
+    onOpenWallpaperSettings: () -> Unit = {}
 ) {
     val colors = PaneTheme.colors
+    val allWidgetIds = listOf("Weather", "Phone Drive", "Capture & Camera", "Recent Phone Docs", "Live Wallpaper", "Clock")
     var activeWidgets by remember {
-        mutableStateOf(listOf("Weather", "Clock", "To-do", "Notes", "Calendar", "Photos"))
+        mutableStateOf(allWidgetIds)
     }
-    var wideWidgets by remember { mutableStateOf(setOf("Weather")) }
+    var wideWidgets by remember { mutableStateOf(setOf("Weather", "Capture & Camera")) }
+
+    val todayLabel = remember {
+        SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date())
+    }
+    val storageStats = remember(visible) {
+        runCatching {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val totalGb = (stat.blockCountLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+            val freeGb = (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+            Triple(freeGb, totalGb, if (totalGb > 0.0) ((totalGb - freeGb) / totalGb).toFloat().coerceIn(0f, 1f) else 0f)
+        }.getOrDefault(Triple(48.4, 128.0, 0.62f))
+    }
 
     AnimatedVisibility(
         visible = visible,
@@ -878,13 +900,17 @@ fun WidgetsBoardPanel(
         PaneCard(
             depth = PaneDepth.Flyout,
             modifier = Modifier
-                .width(560.dp)
-                .heightIn(max = 460.dp)
+                .width(600.dp)
+                .heightIn(max = 470.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Widgets (sample data)", style = PaneTheme.typography.subtitle)
+                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    PaneIconView(PaneIcon.Widgets, size = 20.dp)
+                    Text("Widgets Board", style = PaneTheme.typography.subtitle)
+                    Text(todayLabel, style = PaneTheme.typography.caption, color = colors.textSecondary)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
-                    val missing = listOf("Weather", "Clock", "To-do", "Notes", "Calendar", "Photos") - activeWidgets.toSet()
+                    val missing = allWidgetIds - activeWidgets.toSet()
                     if (missing.isNotEmpty()) {
                         PaneTextButton("+ Add ${missing.first()}", onClick = { activeWidgets = activeWidgets + missing.first() })
                     }
@@ -902,7 +928,7 @@ fun WidgetsBoardPanel(
                     val isWide = w in wideWidgets
                     Column(
                         modifier = Modifier
-                            .width(if (isWide) 320.dp else 156.dp)
+                            .width(if (isWide) 356.dp else 174.dp)
                             .clip(PaneTokens.Shapes.window)
                             .background(colors.cardSecondary)
                             .border(1.dp, colors.borderSubtle, PaneTokens.Shapes.window)
@@ -929,12 +955,62 @@ fun WidgetsBoardPanel(
                             }
                         }
                         when (w) {
-                            "Weather" -> Text("26°C · Partly cloudy · Sample forecast", style = PaneTheme.typography.caption, color = colors.textSecondary)
-                            "Clock" -> Text("Local desktop clock · 24h", style = PaneTheme.typography.caption, color = colors.textSecondary)
-                            "To-do" -> Text("• Test PaneOS\n• Try Snap Layouts", style = PaneTheme.typography.caption, color = colors.textSecondary)
-                            "Notes" -> Text("Quick pinned note.", style = PaneTheme.typography.caption, color = colors.textSecondary)
-                            "Calendar" -> Text("No events today.", style = PaneTheme.typography.caption, color = colors.textSecondary)
-                            "Photos" -> Text("Original PaneOS Gallery", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            "Weather" -> {
+                                Text("26°C · Partly cloudy", style = PaneTheme.typography.bodySemibold, color = colors.accent)
+                                Text("Clear breeze · Sample forecast", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            }
+                            "Phone Drive" -> {
+                                val (freeGb, totalGb, usedFrac) = storageStats
+                                Text(
+                                    "${"%.1f".format(freeGb)} GB free",
+                                    style = PaneTheme.typography.bodySemibold,
+                                    color = colors.accent
+                                )
+                                Text(
+                                    "of ${"%.0f".format(totalGb)} GB internal storage",
+                                    style = PaneTheme.typography.caption,
+                                    color = colors.textSecondary
+                                )
+                                PaneProgressBar(usedFrac)
+                            }
+                            "Capture & Camera" -> {
+                                Text("Instant desktop tools · Region Snip or Camera", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(PaneTokens.Spacing.xs)) {
+                                    PaneTextButton("New Snip", variant = PaneButtonVariant.Accent, onClick = {
+                                        onDismiss()
+                                        onOpenAppById("snipping_tool")
+                                    })
+                                    PaneTextButton("Open Camera", onClick = {
+                                        onDismiss()
+                                        onOpenCamera()
+                                    })
+                                }
+                            }
+                            "Recent Phone Docs" -> {
+                                Text("Slideshow & PDF Ready", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PaneTextButton("PPTX", onClick = {
+                                        onDismiss()
+                                        onOpenAppById("pptx_viewer")
+                                    })
+                                    PaneTextButton("PDF", onClick = {
+                                        onDismiss()
+                                        onOpenAppById("pdf_viewer")
+                                    })
+                                }
+                            }
+                            "Live Wallpaper" -> {
+                                Text("MP4/WebM loop or Cobalt Silk HD", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                                PaneTextButton("Customize", onClick = {
+                                    onDismiss()
+                                    onOpenWallpaperSettings()
+                                })
+                            }
+                            "Clock" -> {
+                                val timeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                                Text(timeStr, style = PaneTheme.typography.bodySemibold, color = colors.accent)
+                                Text("Local desktop clock", style = PaneTheme.typography.caption, color = colors.textSecondary)
+                            }
                         }
                     }
                 }

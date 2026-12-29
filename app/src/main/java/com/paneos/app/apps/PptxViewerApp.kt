@@ -259,8 +259,7 @@ class PptxViewerApp(
                     PaneTextButton("Exit", variant = PaneButtonVariant.Accent, onClick = { isFullscreen = false })
                 }
             }
-            return@content
-        }
+        } else {
 
         Column(
             modifier = Modifier
@@ -520,7 +519,7 @@ class PptxViewerApp(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxWidth()
-                                        .background(if (PaneTheme.isDark) Color(0xFF1F2229) else Color(0xFFE6E6E6))
+                                        .background(if (colors.isDark) Color(0xFF1F2229) else Color(0xFFE6E6E6))
                                         .pointerInput(laserEnabled) {
                                             if (laserEnabled) {
                                                 detectDragGestures(
@@ -608,6 +607,7 @@ class PptxViewerApp(
                     PaneToggle(autoAdvance, { autoAdvance = it }, label = "Auto 5s")
                 }
             }
+        }
         }
     }
 }

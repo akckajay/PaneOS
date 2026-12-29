@@ -386,7 +386,7 @@ class PdfViewerApp(
                         .background(
                             when {
                                 cleanView || nightMode -> Color(0xFF101318)
-                                PaneTheme.isDark -> Color(0xFF1D2026)
+                                colors.isDark -> Color(0xFF1D2026)
                                 else -> Color(0xFFE5E7EB)
                             }
                         ),
